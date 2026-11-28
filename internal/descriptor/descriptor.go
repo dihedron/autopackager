@@ -300,6 +300,14 @@ func (d *Descriptor) checkPackage() error {
 			return fmt.Errorf("package.contents: src %q must be a relative path inside the repository or the download", f.Source)
 		}
 	}
+	if err := checkPath(c.MSI.Environment); err != nil {
+		return err
+	}
+	for _, o := range c.Overrides {
+		if err := checkPath(o.MSI.Environment); err != nil {
+			return err
+		}
+	}
 	if !slices.Contains(d.Release.Formats, "msi") {
 		return nil
 	}
@@ -312,6 +320,21 @@ func (d *Descriptor) checkPackage() error {
 	}
 	if !guidRE.MatchString(c.MSI.UpgradeCode) {
 		return errors.New("package.msi.upgrade_code must be a braced uppercase GUID")
+	}
+	return nil
+}
+
+// checkPath allows only appending a folder of the product to the Windows PATH: replacing
+// it breaks the machine, and a folder users can write to lets them hijack commands (T16).
+func checkPath(vars []nfpm.MSIEnvironment) error {
+	for _, v := range vars {
+		if !strings.EqualFold(v.Name, "PATH") {
+			continue
+		}
+		sub, ok := strings.CutPrefix(v.Value, "[INSTALLFOLDER]")
+		if !strings.EqualFold(v.Mode, "append") || !ok || strings.ContainsAny(sub, "[];%") || strings.Contains(sub, "..") {
+			return errors.New("package.msi.environment: PATH can only get [INSTALLFOLDER] or a folder below it, with mode append")
+		}
 	}
 	return nil
 }

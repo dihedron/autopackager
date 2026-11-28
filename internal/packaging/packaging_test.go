@@ -109,6 +109,10 @@ func TestBuild(t *testing.T) {
 	if properties["UpgradeCode"] != "{6F1C2B7A-3D54-4E8B-9A10-2C7D5E9F4B31}" || properties["ProductVersion"] != "8.30.1" {
 		t.Errorf("properties %v", properties)
 	}
+	env, err := db.Table("Environment")
+	if err != nil || len(env) != 1 || env[0]["Name"] != "=-*PATH" || env[0]["Value"] != "[~];[INSTALLFOLDER]" {
+		t.Errorf("environment %v %v", env, err)
+	}
 	files, err := db.Table("File")
 	if err != nil || len(files) != 2 {
 		t.Errorf("files %v %v", files, err)

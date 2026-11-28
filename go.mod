@@ -54,3 +54,7 @@ require (
 	gopkg.in/warnings.v0 v0.1.2 // indirect
 	software.sslmate.com/src/go-pkcs12 v0.7.3 // indirect
 )
+
+replace go.digitalxero.dev/go-msi => github.com/dihedron/go-msi v0.5.6-0.20261128093226-4cd180ba56b7
+
+replace github.com/goreleaser/nfpm/v2 => github.com/dihedron/nfpm/v2 v2.49.1-0.20261128093349-f76964345033

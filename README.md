@@ -4,7 +4,8 @@ Repackages upstream releases of open source tools as `deb`, `rpm`, `apk` and MSI
 and publishes them as GitHub releases. Design: [`.specs/autopackager.md`](.specs/autopackager.md).
 
 **Work in progress.** Not yet there: the reusable workflow and action, installation tests,
-the key management commands, the MSI `PATH` entry, and the PDF guide.
+the key management commands, installation of MSI packages tested on Windows, and the PDF
+guide.
 
 ## Use
 
@@ -29,7 +30,20 @@ Packages are signed when `NFPM_SIGN_KEY` (GPG private key file) with `NFPM_PASSP
 
 The `golang` source needs the `go` command to verify downloads.
 
+To add the install folder to the Windows `PATH`:
+
+```yaml
+package:
+  msi:
+    environment:
+      - { name: PATH, value: "[INSTALLFOLDER]", mode: append }
+```
+
 ## Build
+
+nFPM and go-msi are forks pinned by `replace` directives, so build from a clone:
+`go install ...@version` does not work.
+
 
 ```bash
 $> make          # bin/autopackager

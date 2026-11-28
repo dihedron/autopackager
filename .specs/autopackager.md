@@ -278,12 +278,15 @@ MSI is part of the first delivery.
 
 - Built with nFPM on Linux from the upstream Windows zip, for x64 and arm64.
 - Unsigned; signing is in `backlog.md`.
-- **PATH without scripts.** nFPM 2.49.0 has no option for environment variables, and
-  go-msi 0.5.5 defines the Windows Installer `Environment` table but offers no way to fill
-  it. We add that to both (builder, standard actions, `msi` option), use the forks through
-  `replace` directives pinned to a commit, and send both changes upstream. Forks are
-  dropped once the changes are released upstream. The installer appends the install folder
-  to the machine `PATH` and removes only that entry on uninstall.
+- **PATH without scripts.** Released nFPM has no option for environment variables and
+  go-msi cannot fill the Windows Installer `Environment` table it defines. Our forks add
+  both (`dihedron/go-msi` and `dihedron/nfpm`, branch `msi-environment`), used through
+  `replace` directives pinned to a commit; both changes are to be sent upstream and the
+  forks dropped once released there. A descriptor asks for it with
+  `package.msi.environment: [{name: PATH, value: "[INSTALLFOLDER]", mode: append}]`. The
+  installer appends the folder to the machine `PATH` and removes only that entry on
+  uninstall. For `PATH`, autopackager accepts only `append` of `[INSTALLFOLDER]` or a
+  folder below it (T16).
 - No MSI maintainer scripts: nFPM starts every script, `.bat` and `.cmd` included, through
   PowerShell, which some organisations disable. autopackager rejects `scripts` for MSI.
 - `msi.upgrade_code` is mandatory in the descriptor, so it never changes by accident.

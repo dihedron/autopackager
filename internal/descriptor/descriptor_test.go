@@ -97,6 +97,12 @@ func TestParseRejects(t *testing.T) {
 		{"msi override scripts", "gitleaks", "    msi:\n      contents:", "    msi:\n      scripts: { postinstall: s.bat }\n      contents:", "MSI"},
 		{"upgrade code missing", "gitleaks", "    upgrade_code: \"{6F1C2B7A-3D54-4E8B-9A10-2C7D5E9F4B31}\"\n", "", "upgrade_code"},
 		{"upgrade code", "gitleaks", "{6F1C2B7A-3D54-4E8B-9A10-2C7D5E9F4B31}", "abc", "upgrade_code"},
+		{"path replaced", "gitleaks", "mode: append", "mode: set", "PATH"},
+		{"path mode missing", "gitleaks", ", mode: append", "", "PATH"},
+		{"path outside install folder", "gitleaks", "value: \"[INSTALLFOLDER]\"", "value: \"C:/Temp\"", "PATH"},
+		{"path escapes install folder", "gitleaks", "value: \"[INSTALLFOLDER]\"", "value: \"[INSTALLFOLDER]../Temp\"", "PATH"},
+		{"path other property", "gitleaks", "value: \"[INSTALLFOLDER]\"", "value: \"[INSTALLFOLDER][TempFolder]\"", "PATH"},
+		{"path in override", "gitleaks", "    msi:\n      contents:", "    msi:\n      msi: { environment: [{ name: Path, value: x }] }\n      contents:", "PATH"},
 		{"msi contents", "golang", "[deb, rpm, apk]", "[deb, msi]", "msi"},
 		{"no test", "gitleaks", "  command: [gitleaks, version]\n", "", "test.command"},
 		// bypasses of the checks above
