@@ -1,0 +1,254 @@
+# Reusable workflow of a packaging repository (SPEC-001 §6).
+# Callers pin it by commit SHA, pass "secrets: inherit" and grant
+# contents: write, id-token: write and attestations: write.
+name: package
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: Upstream version; default the latest
+        type: string
+        default: ""
+      revision:
+        description: Packaging revision, 2 or more (manual re-release; needs version)
+        type: string
+        default: "0"
+      omit:
+        description: Targets to leave out, space separated OS/ARCH (needs version)
+        type: string
+        default: ""
+      dry-run:
+        description: Build and test with throwaway keys, publish nothing
+        type: boolean
+        default: false
+
+concurrency:
+  group: autopackager
+  cancel-in-progress: false
+
+permissions: {}
+
+env:
+  GOTOOLCHAIN: local
+  IN_VERSION: ${{ inputs.version }}
+  IN_REVISION: ${{ inputs.revision }}
+  IN_OMIT: ${{ inputs.omit }}
+  DRY_RUN: ${{ inputs.dry-run }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      plan: ${{ steps.plan.outputs.plan }}
+      has_work: ${{ steps.plan.outputs.has_work }}
+      tests: ${{ steps.plan.outputs.tests }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - &autopackager
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .autopackager
+          persist-credentials: false
+      - &go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: .autopackager/go.mod
+          cache-dependency-path: .autopackager/go.sum
+      - &build_cli
+        name: Build autopackager
+        shell: bash
+        env:
+          COMMIT: ${{ job.workflow_sha }}
+        run: |
+          set -eu
+          pkg=github.com/dihedron/autopackager/pkg/metadata
+          go -C .autopackager build -ldflags "-X $pkg.Version=$COMMIT -X $pkg.Commit=$COMMIT" \
+            -o "$RUNNER_TEMP/autopackager$(go env GOEXE)" ./cmd/autopackager
+          rm -rf .autopackager # nothing of ours can end up in a package
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euf
+          args=()
+          [ -z "$IN_VERSION" ] || args+=("--version=$IN_VERSION")
+          [ "${IN_REVISION:-0}" = "0" ] || args+=("--revision=$IN_REVISION")
+          for o in $IN_OMIT; do args+=("--omit=$o"); done
+          [ "$DRY_RUN" != "true" ] || args+=(--ignore-published)
+          plan=$("$RUNNER_TEMP/autopackager" release plan "${args[@]}")
+          echo "$plan"
+          tests=$(jq -c '[.include[] | .arch as $a
+            | (select(any(.packages[]; endswith(".msi") | not))
+               | {arch: $a, os: "linux", runner: (if $a == "arm64" then "ubuntu-24.04-arm" else "ubuntu-latest" end)}),
+              (select(any(.packages[]; endswith(".msi")))
+               | {arch: $a, os: "windows", runner: (if $a == "arm64" then "windows-11-arm" else "windows-latest" end)})]' <<<"$plan")
+          {
+            echo "plan=$plan"
+            echo "tests=$tests"
+            echo "has_work=$(jq '.include | length > 0' <<<"$plan")"
+          } >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.has_work == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    # real keys live only in the protected "release" environment; "dry-run" has no secrets
+    environment: ${{ inputs.dry-run && 'dry-run' || 'release' }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: true
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.plan).include }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - *autopackager
+      - *go
+      - *build_cli
+      - name: Download, verify, package and sign
+        env:
+          VERSION: ${{ fromJSON(needs.plan.outputs.plan).version }}
+          REVISION: ${{ fromJSON(needs.plan.outputs.plan).revision }}
+          ARCH: ${{ matrix.arch }}
+          GPG_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASS: ${{ secrets.GPG_PASSPHRASE }}
+          APK_KEY: ${{ secrets.APK_PRIVATE_KEY }}
+        run: |
+          set -euf
+          umask 077
+          keys="$RUNNER_TEMP/keys"
+          trap 'rm -rf "$keys"' EXIT
+          mkdir -p "$RUNNER_TEMP/out/keys"
+          if [ "$DRY_RUN" = "true" ]; then
+            "$RUNNER_TEMP/autopackager" key generate --out "$keys"
+            GPG_PASS=$(cat "$keys/gpg.passphrase")
+            "$RUNNER_TEMP/autopackager" key publish --from "$keys" --replace
+          else
+            [ -n "$GPG_KEY" ] && [ -n "$APK_KEY" ] || { echo "signing secrets missing" >&2; exit 1; }
+            mkdir "$keys"
+            printf '%s\n' "$GPG_KEY" > "$keys/gpg.key"
+            printf '%s\n' "$APK_KEY" > "$keys/apk.key"
+          fi
+          args=("--version=$VERSION" "--revision=$REVISION" "--arch=$ARCH")
+          for o in $IN_OMIT; do args+=("--omit=$o"); done
+          NFPM_SIGN_KEY="$keys/gpg.key" NFPM_PASSPHRASE="$GPG_PASS" NFPM_APK_SIGN_KEY="$keys/apk.key" \
+            "$RUNNER_TEMP/autopackager" release build "${args[@]}" --output "$RUNNER_TEMP/out/dist"
+          set +f
+          cp keys/*.pub "$RUNNER_TEMP/out/keys/"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages-${{ matrix.arch }}
+          path: ${{ runner.temp }}/out
+          if-no-files-found: error
+
+  # installs the packages, hence runs upstream binaries: no environment, no secrets
+  test:
+    needs: [plan, build]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.tests) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - *autopackager
+      - *go
+      - *build_cli
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages-${{ matrix.arch }}
+          path: in
+      - name: Fetch the MSI of the latest release, to test the upgrade
+        if: matrix.os == 'windows' && fromJSON(needs.plan.outputs.plan).latest
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ fromJSON(needs.plan.outputs.plan).version }}
+          TAG: ${{ fromJSON(needs.plan.outputs.plan).tag }}
+          ARCH: ${{ matrix.arch }}
+          PLAN: ${{ needs.plan.outputs.plan }}
+        run: |
+          set -euo pipefail
+          name=$(jq -r --arg a "$ARCH" '.include[] | select(.arch == $a) | .packages[] | select(endswith(".msi"))' <<<"$PLAN" | tr -d '\r')
+          prefix=${name%%"$VERSION"*}
+          latest=$(gh release list --limit 100 --json tagName,isLatest --jq '.[] | select(.isLatest) | .tagName')
+          if [ -z "$latest" ] || [ "$latest" = "$TAG" ]; then echo "no earlier release"; exit 0; fi
+          asset=$(gh release view "$latest" --json assets --jq '.assets[].name' | tr -d '\r' |
+            awk -v p="$prefix" 'index($0, p) == 1 && /\.msi$/ { print; exit }')
+          if [ -z "$asset" ]; then echo "release $latest has no MSI for $ARCH"; exit 0; fi
+          gh release download "$latest" --pattern "$asset" --dir previous
+          echo "PREVIOUS=previous/$asset" >> "$GITHUB_ENV"
+      - name: Install, run, remove
+        shell: bash
+        env:
+          VERSION: ${{ fromJSON(needs.plan.outputs.plan).version }}
+          REVISION: ${{ fromJSON(needs.plan.outputs.plan).revision }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -eu
+          args=("--version=$VERSION" "--revision=$REVISION" "--arch=$ARCH" --dir=in/dist --keys=in/keys)
+          [ -z "${PREVIOUS:-}" ] || args+=("--previous=$PREVIOUS")
+          "$RUNNER_TEMP/autopackager" release test "${args[@]}"
+
+  publish:
+    needs: [plan, build, test]
+    if: >-
+      !inputs.dry-run && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: release
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - *autopackager
+      - *go
+      - *build_cli
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: in
+          pattern: packages-*
+          merge-multiple: true
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: in/dist/*
+      - name: Publish the release (draft first, public only when complete)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ fromJSON(needs.plan.outputs.plan).version }}
+          REVISION: ${{ fromJSON(needs.plan.outputs.plan).revision }}
+          GPG_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASS: ${{ secrets.GPG_PASSPHRASE }}
+        run: |
+          set -euf
+          umask 077
+          key="$RUNNER_TEMP/gpg.key"
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$GPG_KEY" > "$key"
+          args=("--version=$VERSION" "--revision=$REVISION" --dir=in/dist)
+          for o in $IN_OMIT; do args+=("--omit=$o"); done
+          NFPM_SIGN_KEY="$key" NFPM_PASSPHRASE="$GPG_PASS" "$RUNNER_TEMP/autopackager" release publish "${args[@]}"
