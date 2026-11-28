@@ -34,7 +34,7 @@
 * `cmd/` - Application entrypoints and main binaries; for details on how the application command lines are structured, see the paragraph on command line arguments
 * `internal/` - Private application and library code.
 * `pkg/` - Public library code (e.g. the build metadata injected at link time, `pkg/metadata`).
-* `.specs/` - Feature design documents and architectural specifications; start from `001-autopackager.md`, and see `backlog.md` for the work agreed for later.
+* `.specs/` - Feature design documents and architectural specifications; start from `autopackager.md`, and see `backlog.md` for the work agreed for later.
 * `docs/` - The PDF guide, in Markdown (rule 12).
 * `.github/workflows/` and `action.yml` - The reusable workflow and the composite action that packaging repositories use.
 

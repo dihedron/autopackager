@@ -16,7 +16,7 @@ It generalises the pipeline of autopackager-golang (its SPEC-001): plan, verify,
 test, draft release, publish.
 
 Non-goals: apt/yum/apk repositories, building from source (e.g. ZLS), pre-releases,
-backfilling old versions, more than one product per repository, non-GitHub CI.
+automatic backfilling of old versions, more than one product per repository, non-GitHub CI (GitLab is in `backlog.md`).
 
 ## 2. Components
 
@@ -33,10 +33,10 @@ workflow is the main entry point and the action is the building block.
 
 ```
 autopackager descriptor validate
-autopackager release show
-autopackager release plan    [--version V --revision N]
+autopackager release show    [--version V]
+autopackager release plan    [--version V [--omit OS/ARCH]...] [--revision N]
 autopackager release build   --arch A --version V [--revision N] [--output dist]
-autopackager release publish --version V [--revision N] --dir dist
+autopackager release publish --version V [--revision N] [--omit OS/ARCH]... --dir dist
 autopackager repo init
 autopackager key generate    --out DIR
 autopackager key publish     --from DIR
@@ -121,8 +121,8 @@ Further needs found in the existing packaging repositories are in `use-cases.md`
 
 | Source | Discovery | Verification available |
 |---|---|---|
-| `github` | latest non-draft, non-prerelease release of `repo` | `checksums-file`, `github-digest` |
-| `golang` | highest stable version of `https://go.dev/dl/?mode=json` | feed sha256 and the `golang.org/toolchain` module cross-check (moved from autopackager-golang unchanged) |
+| `github` | highest non-draft, non-prerelease release of `repo`, or the one tagged for a given version | `checksums-file`, `github-digest` |
+| `golang` | highest stable version of `https://go.dev/dl/?mode=json`; a given version from `&include=all` (module cross-check needs Go 1.21 or later) | feed sha256 and the `golang.org/toolchain` module cross-check (moved from autopackager-golang unchanged) |
 
 At least one verification is mandatory and all listed ones must pass. For gitleaks 8.30.1
 both the checksums file and the GitHub digest come from the same origin as the archive, so
@@ -133,8 +133,8 @@ time for a bad release to be retracted.
 Later source types (each its own change): generic JSON feed (Zig), fixed URL with version
 discovery (Garage), signature verification with a pinned key (minisign, GPG).
 
-A source is a Go interface with two operations: return the latest release, and verify a
-downloaded file. Descriptors cannot run commands to discover or verify anything.
+A source is a Go interface with three operations: return the latest release, return a
+given version, and download a file with its verification. Descriptors cannot run commands to discover or verify anything.
 
 ## 5. Versions, names, idempotency
 
@@ -143,7 +143,15 @@ downloaded file. Descriptors cannot run commands to discover or verify anything.
 - A version is done iff a published release with the expanded `release.tag` (or a revision
   of it) exists. A leftover draft is replaced. Published releases are never modified.
 - Packaging revisions (`-2`, rpm `Release: 2`) are manual only, as in autopackager-golang.
-- Only the latest version is packaged.
+- Scheduled runs package only the latest version.
+- A manual run may package any earlier stable version (`--version`, for example Go
+  1.26.11), with or without a revision. It must pass the same verification; `minAge`
+  does not apply, since a person chose it. Drafts and pre-releases are still refused.
+- A release lacking the file of any target is refused. With `--version` only, `--omit
+  windows/arm64` (repeatable) leaves a target out on purpose; it must be one the
+  descriptor builds, at least one must remain, and the release notes list it. Scheduled
+  runs never omit.
+- Only the highest published version is marked "latest" on GitHub.
 - Each release carries the packages, `SHA256SUMS`, `SHA256SUMS.asc`, the public keys and a
   build provenance attestation.
 
@@ -228,6 +236,7 @@ token of each consumer repository; autopackager itself, which every consumer run
 | T15 | Unsigned MSI replaced after download | `SHA256SUMS` signature and attestation; Windows itself verifies nothing (accepted until signing, `backlog.md`) |
 | T16 | Installer damages `PATH`, or adds a user-writable folder to it | Native `Environment` table, only our entry appended and removed; per-machine install under Program Files; Windows tests |
 | T17 | Forked dependencies miss upstream fixes or are altered | Minimal patches, pinned commits, `govulncheck`, dropped once upstream releases them |
+| T20 | An old, vulnerable version is published and taken for current | Manual runs only; the release is not marked "latest" and its notes give the version asked for |
 | T18 | Private keys leak during setup | `DIR` outside git trees with restrictive modes; values never in arguments, environment of other processes or logs |
 | T19 | Keys uploaded to the wrong repository, or a working key overwritten | Repository shown and confirmed; replacement only with `--replace`; environment restricted to `main` |
 
@@ -251,6 +260,9 @@ Unit, offline (`httptest`, fake release lister):
 - AC9 Generated keys sign packages that verify; unsafe `DIR` and overwrite without
   `--replace` are refused; with a fake `gh`, secrets arrive on standard input and never in
   arguments or logs.
+
+- AC10 A given earlier version is planned, verified and built; unknown, draft or
+  pre-release versions are refused.
 
 Integration: container smoke test per format and architecture (signature, tamper,
 install, `test.command`, removal leaves no packaged file); dry run of the workflow from
