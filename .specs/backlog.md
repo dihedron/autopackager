@@ -32,3 +32,13 @@ becoming `1.27.4`.
 To decide: how a content entry is marked as a template (unmarked files stay byte for byte,
 since many legitimately contain `{{`); which values are exposed; how to keep the result
 free of anything from upstream beyond the validated version (SPEC-001 T3, T5).
+
+## `repository init` (from SPEC-001)
+
+`autopackager repository init [--interactive]` initialises a packaging repository: it
+writes the descriptor `autopackage.yaml` and the CI workflow from templates, filled with
+default values. With `--interactive` it asks the user for each value and fills the
+templates with the answers.
+
+To decide: which values are asked and their defaults; what happens to existing files; how
+this replaces `repo init` of SPEC-001, which also runs the three key steps.
