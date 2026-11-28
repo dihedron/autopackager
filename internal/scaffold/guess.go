@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+
+	"github.com/dihedron/autopackager/internal/descriptor"
 )
 
 var (
@@ -127,6 +129,19 @@ func executable(dir, name string, magic []byte) string {
 		return all[0]
 	}
 	return ""
+}
+
+// placeholders writes the version and the upstream architecture found in a path inside an
+// archive as placeholders, so that it holds for the next release too.
+func placeholders(path, release, arch string) string {
+	if release != "" {
+		path = strings.ReplaceAll(path, release, "{version}")
+	}
+	// shortcut: replaces every occurrence of the name; interactive users can correct it
+	if descriptor.ValidName(arch) {
+		path = strings.ReplaceAll(path, arch, "{arch}")
+	}
+	return path
 }
 
 // license returns the license file closest to the top of dir, if any.

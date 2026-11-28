@@ -87,6 +87,9 @@ func TestParseRejects(t *testing.T) {
 		{"expand", "gitleaks", "      dst: /usr/bin/gitleaks\n", "      dst: /usr/bin/gitleaks\n      expand: true\n", "expand"},
 		{"absolute src", "golang", "src: etc/google-golang.sh", "src: /etc/shadow", "src"},
 		{"parent src", "golang", "src: etc/google-golang.sh", "src: etc/../../x", "src"},
+		{"upstream tag in src", "gitleaks", "src: upstream:LICENSE\n      dst: /usr", "src: upstream:d_{tag}/LICENSE\n      dst: /usr", "src"},
+		{"placeholder in repository src", "golang", "src: etc/google-golang.sh", "src: etc/{version}.sh", "src"},
+		{"golang upstream arch in src", "golang", "src: upstream:go/", "src: upstream:go_{arch}/", "src"},
 		{"upstream escape", "gitleaks", "src: upstream:LICENSE\n      dst: /usr", "src: upstream:../x\n      dst: /usr", "src"},
 		{"override src", "gitleaks", "src: upstream:gitleaks.exe", "src: /etc/shadow", "src"},
 		{"absolute script", "golang", "  contents:\n", "  scripts: { postinstall: /bin/sh }\n  contents:\n", "script"},
@@ -127,6 +130,20 @@ func TestParseRejects(t *testing.T) {
 				t.Fatalf("error %q does not mention %q", err, c.want)
 			}
 		})
+	}
+}
+
+func TestParseSourcePlaceholders(t *testing.T) {
+	for file, edit := range map[string][2]string{
+		"gitleaks": {"src: upstream:LICENSE", "src: upstream:gitleaks_{version}_{arch}/LICENSE"},
+		"golang":   {"src: upstream:go/", "src: upstream:go-{version}/"},
+	} {
+		if _, err := Parse([]byte(strings.Replace(read(t, file+".yaml"), edit[0], edit[1], 1))); err != nil {
+			t.Error(file, err)
+		}
+	}
+	if !ValidPath("d_{version}_{arch}/tool") || ValidPath("d_{tag}/tool") {
+		t.Error("ValidPath: only {version} and {arch} are placeholders")
 	}
 }
 

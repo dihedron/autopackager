@@ -183,7 +183,17 @@ func ValidName(s string) bool { return nameRE.MatchString(s) }
 
 // ValidPath reports whether s can be a content source inside a download.
 func ValidPath(s string) bool {
-	return filepath.IsLocal(s) && !strings.ContainsAny(s, `{}[]*?\$`)
+	return filepath.IsLocal(s) && !strings.ContainsAny(placeholdersInSource(s, true), `{}[]*?\$`)
+}
+
+// placeholdersInSource replaces with a plain letter the placeholders a content source
+// inside a download may hold; golang has no upstream architecture names.
+func placeholdersInSource(s string, arch bool) string {
+	s = strings.ReplaceAll(s, "{version}", "x")
+	if arch {
+		s = strings.ReplaceAll(s, "{arch}", "x")
+	}
+	return s
 }
 
 // checkRelease validates the release section and returns the operating systems
@@ -321,7 +331,10 @@ func (d *Descriptor) checkPackage() error {
 		}
 		// shortcut: lexical check only; the build must also resolve symlinks (T5).
 		// braces and classes could glob their way out of a lexically local path
-		src := strings.TrimPrefix(f.Source, UpstreamPrefix)
+		src, downloaded := strings.CutPrefix(f.Source, UpstreamPrefix)
+		if downloaded { // folders there are often named after what they hold
+			src = placeholdersInSource(src, d.Upstream.Type != "golang")
+		}
 		if !filepath.IsLocal(src) || strings.ContainsAny(src, `{}[]\`) {
 			return fmt.Errorf("package.contents: src %q must be a relative path inside the repository or the download", f.Source)
 		}

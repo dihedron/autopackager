@@ -204,6 +204,31 @@ func TestGolangMatchesCommitted(t *testing.T) {
 	}
 }
 
+// Folders named after the version and the architecture are written as placeholders,
+// so the descriptor keeps working for the next release.
+func TestVersionedArchiveFolder(t *testing.T) {
+	o := options(t, "autopackager-gitleaks")
+	o.Source = func(*descriptor.Descriptor) source.Source {
+		return fakeSource{files: map[string]string{"gitleaks_8.30.1_x64/gitleaks": elf, "gitleaks_8.30.1_x64/LICENSE": "MIT"}}
+	}
+	r, err := Run(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := read(t, filepath.Join(o.Dir, "autopackage.yaml"))
+	if _, err := descriptor.Parse([]byte(got)); err != nil || len(r.Placeholders) != 0 {
+		t.Fatal(err, r.Placeholders, got)
+	}
+	for _, want := range []string{
+		"upstream:gitleaks_{version}_{arch}/gitleaks\n", "upstream:gitleaks_{version}_{arch}/LICENSE",
+		"upstream:gitleaks_{version}_{arch}/gitleaks.exe", "/usr/bin/gitleaks\n", "command: [gitleaks, --version]",
+	} {
+		if !strings.Contains(strings.ReplaceAll(got, `"`, ""), want) {
+			t.Errorf("descriptor lacks %q:\n%s", want, got)
+		}
+	}
+}
+
 // AC2
 func TestPlaceholders(t *testing.T) {
 	offline := func(context.Context, ...string) ([]byte, error) { return nil, errors.New("offline") }

@@ -129,7 +129,13 @@ func resolve(info *nfpm.Info, j Job) error {
 		}
 		root, src := j.Repo, c.Source
 		if rest, ok := strings.CutPrefix(src, descriptor.UpstreamPrefix); ok {
-			root, src = j.Upstream, rest
+			system := "linux"
+			if j.Format == "msi" {
+				system = "windows"
+			}
+			// both values are validated: they cannot add path elements or globs
+			root, src = j.Upstream, descriptor.Expand(rest, descriptor.Values{
+				Version: info.Version, Arch: j.Descriptor.Architectures[j.Arch].Upstream[system]})
 		}
 		full, err := contained(root, src)
 		if err != nil {

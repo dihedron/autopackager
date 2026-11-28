@@ -433,25 +433,29 @@ func (r *run) collect(ctx context.Context) (values, error) {
 
 		linuxDir, windowsDir, cleanup := r.download(ctx, v, release)
 		defer cleanup()
+		var first architecture // the one whose archives were unpacked
+		if len(v.Architectures) > 0 {
+			first = v.Architectures[0]
+		}
 		binary := ""
 		if linuxDir != "" {
-			binary = executable(linuxDir, v.Name, []byte("\x7fELF"))
+			binary = placeholders(executable(linuxDir, v.Name, []byte("\x7fELF")), release, first.Linux)
 		}
 		v.Binary = ask("Executable inside the Linux archive", binary, "<executable path>", descriptor.ValidPath)
 		v.Command = v.Name
-		if v.Binary != "<executable path>" {
+		if v.Binary != "<executable path>" && !strings.Contains(filepath.Base(v.Binary), "{") {
 			v.Command = filepath.Base(v.Binary)
 		}
-		v.LicenseFile = r.askLicense(ask, "License file inside the Linux archive", linuxDir)
+		v.LicenseFile = r.askLicense(ask, "License file inside the Linux archive", linuxDir, release, first.Linux)
 		if v.Windows {
 			binary = ""
 			if windowsDir != "" {
-				binary = executable(windowsDir, v.Command, []byte("MZ"))
+				binary = placeholders(executable(windowsDir, v.Command, []byte("MZ")), release, first.Windows)
 			} else if descriptor.ValidPath(v.Binary) && linuxDir != "" {
 				binary = v.Binary + ".exe"
 			}
 			v.WindowsBinary = ask("Executable inside the Windows archive", binary, "<executable path>", descriptor.ValidPath)
-			v.WindowsLicense = r.askLicense(ask, "License file inside the Windows archive", windowsDir)
+			v.WindowsLicense = r.askLicense(ask, "License file inside the Windows archive", windowsDir, release, first.Windows)
 			v.UpgradeCode, err = guid(err)
 		}
 		suggested := v.Command + " --version"
@@ -475,10 +479,10 @@ func (r *run) collect(ctx context.Context) (values, error) {
 
 // askLicense proposes the license file of an unpacked archive. An archive without one
 // is known to need no entry; an archive not seen leaves the question open.
-func (r *run) askLicense(ask func(string, string, string, func(string) bool) string, label, dir string) string {
+func (r *run) askLicense(ask func(string, string, string, func(string) bool) string, label, dir, release, arch string) string {
 	guess := ""
 	if dir != "" {
-		if guess = license(dir); guess == "" {
+		if guess = placeholders(license(dir), release, arch); guess == "" {
 			guess = none
 		}
 	}

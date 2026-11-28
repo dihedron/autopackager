@@ -128,6 +128,30 @@ func TestBuild(t *testing.T) {
 	}
 }
 
+// Upstream archives may name their folders after the version and the architecture,
+// which differs between operating systems.
+func TestBuildSourcePlaceholders(t *testing.T) {
+	d := load(t, "linux: x64, windows: x64", "linux: x64, windows: win64",
+		"src: upstream:gitleaks\n", "src: upstream:g_{version}_{arch}/gitleaks\n",
+		"src: upstream:gitleaks.exe", "src: upstream:g_{version}_{arch}/gitleaks.exe")
+	upstream := tree(t, "LICENSE")
+	for dir, file := range map[string]string{"g_1.2.3_x64": "gitleaks", "g_1.2.3_win64": "gitleaks.exe"} {
+		if err := os.Mkdir(filepath.Join(upstream, dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(upstream, dir, file), []byte("x"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, format := range []string{"deb", "msi"} {
+		job := Job{Descriptor: d, Version: "1.2.3", Revision: 1, Arch: "amd64", Format: format,
+			Upstream: upstream, Repo: t.TempDir(), Output: filepath.Join(t.TempDir(), "p")}
+		if err := Build(job); err != nil {
+			t.Errorf("%s: %v", format, err)
+		}
+	}
+}
+
 func TestBuildSigned(t *testing.T) {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {

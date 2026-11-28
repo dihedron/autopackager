@@ -28,7 +28,8 @@ autopackager repository init [--interactive] [--upstream OWNER/NAME|golang]
     checksums file, GitHub digest; `msi` only when Windows assets exist; a new random
     MSI upgrade code;
   - from the downloaded, verified `amd64` archives (existing source and `archive.Extract`):
-    executable path and LICENSE file. Nothing from them is executed;
+    executable path and LICENSE file, with the version and the upstream architecture in
+    them written as `{version}` and `{arch}`. Nothing from them is executed;
   - `test`: `[NAME, --version]`, expecting `{version}`; asset names
     `NAME-{arch_name}-{version}`; `minAge` 24h;
   - `golang`: the fixed contents of the golang descriptor.

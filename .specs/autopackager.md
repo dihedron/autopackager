@@ -67,6 +67,8 @@ GitHub releases are read and written through `gh`, as autopackager-golang does.
 
 Unknown keys are errors. Placeholders are limited to `{version}`, `{tag}`, `{arch}`
 (upstream name) and `{arch_name}` (our file name); there is no template language.
+Content sources starting with `upstream:` accept `{version}` and, except for `golang`,
+`{arch}` (the upstream name for the package's operating system).
 
 ```yaml
 apiVersion: autopackager/v1

@@ -52,6 +52,10 @@ descriptor may not.
 
 - A content `src` starting with `upstream:` is inside the extracted download; any other is
   a file of the packaging repository. Both must stay inside, symbolic links included.
+- An `upstream:` source may contain `{version}` and `{arch}`, for archives whose folders
+  carry them, as in `upstream:pdfcpu_{version}_Linux_{arch}/pdfcpu`. `{arch}` is the
+  upstream name of the architecture, for Windows in MSI packages and for Linux otherwise;
+  `golang` has no such names, so only `{version}` applies there.
 - `$`, YAML aliases, merge keys, custom tags and empty values are refused.
 - Maintainer scripts and changelogs must be files of the packaging repository.
 
