@@ -280,7 +280,7 @@ MSI is part of the first delivery.
 - Unsigned; signing is in `backlog.md`.
 - **PATH without scripts.** Released nFPM has no option for environment variables and
   go-msi cannot fill the Windows Installer `Environment` table it defines. Our forks add
-  both (`dihedron/go-msi` and `dihedron/nfpm`, branch `msi-environment`), used through
+  both (`dihedron/go-msi` and `dihedron/nfpm`, branch `autopackager`), used through
   `replace` directives pinned to a commit; both changes are to be sent upstream and the
   forks dropped once released there. A descriptor asks for it with
   `package.msi.environment: [{name: PATH, value: "[INSTALLFOLDER]", mode: append}]`. The
