@@ -95,7 +95,7 @@ func TestParseRejects(t *testing.T) {
 		{"changelog", "golang", "  contents:\n", "  changelog: /etc/shadow\n  contents:\n", "changelog"},
 		{"msi scripts", "gitleaks", "  msi:\n    upgrade_code", "  scripts: { postinstall: s.sh }\n  msi:\n    upgrade_code", "MSI"},
 		{"msi override scripts", "gitleaks", "    msi:\n      contents:", "    msi:\n      scripts: { postinstall: s.bat }\n      contents:", "MSI"},
-		{"upgrade code missing", "gitleaks", "  msi:\n    upgrade_code: \"{6F1C2B7A-3D54-4E8B-9A10-2C7D5E9F4B31}\"\n", "", "upgrade_code"},
+		{"upgrade code missing", "gitleaks", "    upgrade_code: \"{6F1C2B7A-3D54-4E8B-9A10-2C7D5E9F4B31}\"\n", "", "upgrade_code"},
 		{"upgrade code", "gitleaks", "{6F1C2B7A-3D54-4E8B-9A10-2C7D5E9F4B31}", "abc", "upgrade_code"},
 		{"msi contents", "golang", "[deb, rpm, apk]", "[deb, msi]", "msi"},
 		{"no test", "gitleaks", "  command: [gitleaks, version]\n", "", "test.command"},

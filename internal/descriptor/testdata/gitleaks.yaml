@@ -38,6 +38,8 @@ package:
       dst: /usr/share/doc/gitleaks/LICENSE
   msi:
     upgrade_code: "{6F1C2B7A-3D54-4E8B-9A10-2C7D5E9F4B31}"
+    # gitleaks.exe has no version resource: nFPM must be told to leave it unversioned
+    file_versions: { /gitleaks.exe: "" }
   overrides:
     msi:
       contents:

@@ -109,7 +109,8 @@ test:                               # run in a clean container after installatio
 Other `src` values are paths inside the packaging repository.
 
 MSI packages are built from the upstream Windows archive. `package.overrides.msi.contents`
-lists the Windows files and `package.msi.upgrade_code` is required.
+lists the Windows files and `package.msi.upgrade_code` is required. A Windows executable without a version resource must be listed in
+`package.msi.file_versions` with an empty value, or nFPM refuses to build.
 
 Inside `package`, the loader rejects what only the tool sets (version, release, arch,
 signatures), `$`, YAML aliases, merge keys, custom tags, empty values, `src`, script or

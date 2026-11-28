@@ -274,18 +274,14 @@ func (d *Descriptor) checkPackage() error {
 	if err := checkNode(&d.PackageNode, "package", false); err != nil {
 		return err
 	}
-	b, err := yaml.Marshal(&d.PackageNode)
+	c, err := d.Config()
 	if err != nil {
-		return fmt.Errorf("package: %w", err)
-	}
-	c, err := nfpm.ParseWithEnvMapping(bytes.NewReader(b), func(string) string { return "" })
-	if err != nil {
-		return fmt.Errorf("package: %w", err)
+		return err
 	}
 	if !pkgRE.MatchString(c.Name) {
 		return fmt.Errorf("package.name: invalid value %q", c.Name)
 	}
-	d.Package = &c
+	d.Package = c
 	contents := slices.Clone(c.Contents)
 	for format, o := range c.Overrides {
 		if !slices.Contains([]string{"deb", "rpm", "apk", "msi"}, format) {
@@ -318,6 +314,19 @@ func (d *Descriptor) checkPackage() error {
 		return errors.New("package.msi.upgrade_code must be a braced uppercase GUID")
 	}
 	return nil
+}
+
+// Config returns a fresh copy of the package section in nFPM's schema.
+func (d *Descriptor) Config() (*nfpm.Config, error) {
+	b, err := yaml.Marshal(&d.PackageNode)
+	if err != nil {
+		return nil, fmt.Errorf("package: %w", err)
+	}
+	c, err := nfpm.ParseWithEnvMapping(bytes.NewReader(b), func(string) string { return "" })
+	if err != nil {
+		return nil, fmt.Errorf("package: %w", err)
+	}
+	return &c, nil
 }
 
 // checkNode rejects what only the tool may set and what would read the runner's
