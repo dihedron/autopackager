@@ -323,6 +323,8 @@ autopackager attaches to each of its releases a single PDF guide (setup, operati
 architecture and design), built from Markdown sources in `docs/` (AGENTS.md rule 12).
 Packaging repositories keep a README only.
 
+How autopackager releases itself, the guide included, is SPEC-002 (`releases.md`).
+
 ## 11. Decisions
 
 | # | Question | Decision |

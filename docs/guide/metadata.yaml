@@ -1,0 +1,5 @@
+# title page and PDF metadata (see docs/build.sh)
+title: "autopackager"
+subtitle: "Setup, operation, architecture and design"
+author: "Andrea Funtò"
+lang: en-GB

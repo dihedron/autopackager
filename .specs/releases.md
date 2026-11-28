@@ -21,17 +21,19 @@ from source (SPEC-001 T8). Releases serve people running the CLI on their machin
 | `.github/workflows/docs.yml` | Builds the guide when `docs/` changes and attaches it to the run |
 | `Makefile`, `release.mk`, `help.mk` | `help`, `docs`, `snapshot`, `release`, `release-major\|minor\|patch` |
 | `docs/build.sh`, `docs/common/`, `docs/guide/` | The single PDF guide (AGENTS.md rule 12), with `docs/common/artwork/logo.png` |
-| `tools/msi/`, `packaging/msi.yaml` | Builds the MSI packages with the forked nFPM library |
+| `tools/msi/` | Builds the MSI packages with the forked nFPM library |
 | `packaging/signing-key.asc` | Public key of the release signing key |
 | `LICENSE` | BSD-3-Clause, as `pkg/metadata` already states |
 
 ## 3. Release content
 
-- Binaries: `linux`, `darwin`, `windows` on `amd64` and `arm64`, and `windows` on `386`; static, `CGO_ENABLED=0`,
+- Binaries: `linux`, `darwin`, `windows` on `amd64` and `arm64`; static, `CGO_ENABLED=0`,
   `-trimpath`, reproducible timestamps. Build metadata through `pkg/metadata`.
 - Archives: `tar.gz`, `zip` for Windows, with `LICENSE` and `README.md`; a source archive.
 - `deb`, `rpm`, `apk` for Linux: `/usr/bin/autopackager`, signed when the key is present.
-- MSI for Windows `amd64`, `386` and `arm64`, per machine, appending its folder to `PATH`
+  `apk` is the exception: it needs an RSA key in PEM form, so only the checksums and the
+  attestation cover it.
+- MSI for Windows `amd64` and `arm64`, per machine, appending its folder to `PATH`
   (SPEC-001 §9). Unsigned (`backlog.md`). One upgrade code per architecture, never changed.
   The MSI version is `major.minor.patch`: release candidates share it with the final
   release, so same-version upgrades are allowed.
@@ -97,7 +99,7 @@ build.
 - AC6 With a throwaway key, signature and key check pass; with another public key the
   check fails.
 - AC7 A release candidate `v0.1.0-rc.1` produces a verified pre-release before `v0.1.0`.
-- AC8 On Windows runners the `amd64`, `386` and `arm64` MSIs install, `autopackager
+- AC8 On Windows runners the `amd64` and `arm64` MSIs install, `autopackager
   version` runs from the new `PATH` entry, and uninstall restores `PATH`; the release is
   published only afterwards.
 
@@ -106,7 +108,7 @@ build.
 | # | Question | Decision |
 |---|---|---|
 | D1 | Signing | GPG-signed checksums and signed packages, as drun, plus attestation |
-| D2 | Platforms | Linux, macOS, Windows on amd64 and arm64; Windows also on 386 |
-| D3 | Packages of autopackager | deb, rpm, apk, and MSI for amd64, 386 and arm64 |
+| D2 | Platforms | Linux, macOS, Windows; amd64 and arm64, no 32-bit |
+| D3 | Packages of autopackager | deb, rpm, apk, and MSI for amd64 and arm64 |
 | D4 | License | BSD-3-Clause |
 | D5 | First version | `v0.1.0-rc.1`, then `v0.1.0` |

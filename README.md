@@ -2,9 +2,24 @@
 
 Repackages upstream releases of open source tools as `deb`, `rpm`, `apk` and MSI packages
 and publishes them as GitHub releases. Design: [`.specs/autopackager.md`](.specs/autopackager.md).
+The full guide (setup, operation, architecture) is a PDF attached to each release, built
+from [`docs/guide`](docs/guide).
 
-**Work in progress.** Not yet there: `key show`, `repo init`, the composite action and the
-PDF guide.
+**Work in progress.** Not yet there: `key show`, `repo init` and the composite action.
+
+## Install
+
+[Releases](https://github.com/dihedron/autopackager/releases) carry archives for Linux,
+macOS and Windows (`amd64`, `arm64`), `deb`, `rpm`, `apk` and MSI packages, SBOMs and
+signed checksums (public key: `packaging/signing-key.asc`). The `apk` and MSI packages are
+not signed themselves: check them against the checksums.
+
+```bash
+$> gpg --import signing-key.asc
+$> gpg --verify autopackager_<version>_checksums.txt.asc autopackager_<version>_checksums.txt
+$> sha256sum --ignore-missing -c autopackager_<version>_checksums.txt
+$> gh attestation verify <file> --repo dihedron/autopackager
+```
 
 ## Use on your machine
 
@@ -102,4 +117,14 @@ nFPM and go-msi are forks pinned by `replace` directives, so build from a clone:
 ```bash
 $> make          # bin/autopackager
 $> make lint test
+$> make docs     # the PDF guide, needs docker or podman
+$> make snapshot # every release artifact in dist/, publishing nothing (goreleaser, syft)
 ```
+
+## Release
+
+`make release-patch`, `release-minor` or `release-major` (`RC=1` for a release candidate,
+`DRY_RUN=1` to see the version) checks `main`, runs tests and scans, and pushes the tag;
+the `release` workflow does the rest
+([SPEC-002](.specs/releases.md)). The signing key is created once with
+`packaging/create-signing-key.sh`.

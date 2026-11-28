@@ -87,7 +87,12 @@ func Run(ctx context.Context, o Options) error {
 		slog.Info("testing package", "package", o.file(f))
 		var err error
 		if f == "msi" {
-			err = windowsTest(ctx, o)
+			previous := ""
+			if strings.HasSuffix(o.Previous, ".msi") {
+				previous = o.Previous
+			}
+			err = Windows(ctx, MSI{File: o.file(f), Previous: previous, Command: o.Descriptor.Test.Command,
+				Expect: o.expect(), Run: o.Run, Log: o.Log})
 		} else {
 			err = linuxTest(ctx, o, f)
 		}
@@ -129,10 +134,11 @@ func matches(output, want string) bool {
 	}
 }
 
-func (o Options) run(ctx context.Context, stdin io.Reader, name string, args ...string) ([]byte, error) {
-	out, err := o.Run(ctx, stdin, name, args...)
+// run runs a program, copying its output to log only when it fails.
+func (r Runner) run(ctx context.Context, log io.Writer, stdin io.Reader, name string, args ...string) ([]byte, error) {
+	out, err := r(ctx, stdin, name, args...)
 	if err != nil {
-		_, _ = o.Log.Write(out)
+		_, _ = log.Write(out)
 		return out, fmt.Errorf("%s %s: %w", filepath.Base(name), strings.Join(args, " "), err)
 	}
 	return out, nil
@@ -144,7 +150,7 @@ func linuxTest(ctx context.Context, o Options, format string) (err error) {
 	if prepare := images[format].prepare; prepare != "" {
 		tag := "autopackager-test-" + format + ":" + o.Arch
 		dockerfile := "FROM " + image + "\n" + prepare
-		if _, err := o.run(ctx, strings.NewReader(dockerfile), "docker", "build", "--platform", platform, "-t", tag, "-"); err != nil {
+		if _, err := o.Run.run(ctx, o.Log, strings.NewReader(dockerfile), "docker", "build", "--platform", platform, "-t", tag, "-"); err != nil {
 			return err
 		}
 		image = tag
@@ -188,7 +194,7 @@ func linuxTest(ctx context.Context, o Options, format string) (err error) {
 
 	args := []string{"run", "--rm", "--network", "none", "--platform", platform, "-v", work + ":/test:ro",
 		image, "sh", "/test/smoke.sh", name, pkg, previous, "--"}
-	out, err := o.run(ctx, nil, "docker", append(args, o.Descriptor.Test.Command...)...)
+	out, err := o.Run.run(ctx, o.Log, nil, "docker", append(args, o.Descriptor.Test.Command...)...)
 	if err != nil {
 		return err
 	}
@@ -207,8 +213,8 @@ func linuxTest(ctx context.Context, o Options, format string) (err error) {
 }
 
 // machinePath returns the entries of the machine PATH.
-func machinePath(ctx context.Context, o Options) ([]string, error) {
-	out, err := o.run(ctx, nil, "reg", "query", machineEnv, "/v", "Path")
+func machinePath(ctx context.Context, o MSI) ([]string, error) {
+	out, err := o.Run.run(ctx, o.Log, nil, "reg", "query", machineEnv, "/v", "Path")
 	if err != nil {
 		return nil, err
 	}
@@ -222,7 +228,18 @@ func machinePath(ctx context.Context, o Options) ([]string, error) {
 	return nil, fmt.Errorf("no PATH in the output of reg: %q", out)
 }
 
-func windowsTest(ctx context.Context, o Options) error {
+// MSI is an installer to test.
+type MSI struct {
+	File     string
+	Previous string   // installer to upgrade from, optional
+	Command  []string // looked up in the folder the installer adds to PATH
+	Expect   string   // what the command must print
+	Run      Runner
+	Log      io.Writer
+}
+
+// Windows installs the package on this machine, runs its command and uninstalls it.
+func Windows(ctx context.Context, o MSI) error {
 	before, err := machinePath(ctx, o)
 	if err != nil {
 		return err
@@ -232,7 +249,7 @@ func windowsTest(ctx context.Context, o Options) error {
 		if err != nil {
 			return fmt.Errorf("package path: %w", err)
 		}
-		_, err = o.run(ctx, nil, "msiexec", action, abs, "/qn", "/norestart")
+		_, err = o.Run.run(ctx, o.Log, nil, "msiexec", action, abs, "/qn", "/norestart")
 		return err
 	}
 	if o.Previous != "" {
@@ -240,7 +257,7 @@ func windowsTest(ctx context.Context, o Options) error {
 			return fmt.Errorf("installing the previous package: %w", err)
 		}
 	}
-	if err := msiexec("/i", o.file("msi")); err != nil {
+	if err := msiexec("/i", o.File); err != nil {
 		return fmt.Errorf("installing: %w", err)
 	}
 	after, err := machinePath(ctx, o)
@@ -253,18 +270,18 @@ func windowsTest(ctx context.Context, o Options) error {
 	if len(added) != 1 {
 		return fmt.Errorf("installation added %q to PATH, expected one folder", added)
 	}
-	command := o.Descriptor.Test.Command
+	command := o.Command
 	base := command[0][strings.LastIndexByte(command[0], '/')+1:]
 	exe := strings.TrimSuffix(added[0], `\`) + `\` + base + ".exe"
 	// the full path: this process still has the PATH from before the installation
-	out, err := o.run(ctx, nil, exe, command[1:]...)
+	out, err := o.Run.run(ctx, o.Log, nil, exe, command[1:]...)
 	if err != nil {
 		return err
 	}
-	if !matches(string(out), o.expect()) {
-		return fmt.Errorf("command printed %q, expected %q", out, o.expect())
+	if !matches(string(out), o.Expect) {
+		return fmt.Errorf("command printed %q, expected %q", out, o.Expect)
 	}
-	if err := msiexec("/x", o.file("msi")); err != nil {
+	if err := msiexec("/x", o.File); err != nil {
 		return fmt.Errorf("uninstalling: %w", err)
 	}
 	restored, err := machinePath(ctx, o)

@@ -1,0 +1,150 @@
+name: release
+
+# Releases autopackager itself from a pushed vX.Y.Z tag (SPEC-002). The packages of
+# other products are released by package.yml.
+
+on:
+  push:
+    tags: ["v[0-9]+.*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Refuse a tag that is not on main
+        run: |
+          git merge-base --is-ancestor HEAD origin/main || { echo "$GITHUB_REF_NAME is not on main" >&2; exit 1; }
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: make lint test
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+      - name: Secret scan (gitleaks)
+        run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 detect --source /repo --no-banner --redact
+      - name: Secret scan (trufflehog)
+        run: docker run --rm -v "$PWD:/repo" ghcr.io/trufflesecurity/trufflehog:3.91.2 git file:///repo --no-update --results=verified,unknown --fail
+
+  snapshot:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          version: v2.20.3
+          install-only: true
+      - uses: anchore/sbom-action/download-syft@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        with:
+          syft-version: v1.54.1
+      - run: make snapshot
+      - run: packaging/check-packages.sh dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: msi
+          path: dist/msi/*.msi
+          if-no-files-found: error
+
+  msi-test:
+    needs: snapshot
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: amd64, os: windows-latest }
+          - { arch: arm64, os: windows-11-arm }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: msi
+          path: ${{ runner.temp }}/msi
+      - name: Install, run and uninstall
+        shell: bash
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: go run ./tools/msi -test "$(cygpath -u "$RUNNER_TEMP")"/msi/*_windows_"$ARCH".msi
+
+  release:
+    needs: msi-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # holds the signing key; only tags v* may use it
+    environment: release
+    permissions:
+      contents: write # create the release
+      id-token: write # attestation
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false # nothing another run could have written reaches the signed build
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          version: v2.20.3
+          install-only: true
+      - uses: anchore/sbom-action/download-syft@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        with:
+          syft-version: v1.54.1
+      - id: gpg
+        uses: crazy-max/ghaction-import-gpg@2dc316deee8e90f13e1a351ab510b4d5bc0c82cd # v7.0.0
+        with:
+          gpg_private_key: ${{ secrets.GPG_PRIVATE_KEY }}
+          passphrase: ${{ secrets.GPG_PASSPHRASE }}
+      - name: Check that the published public key is the signing key
+        env:
+          FINGERPRINT: ${{ steps.gpg.outputs.fingerprint }}
+        run: packaging/check-signing-key.sh "$FINGERPRINT"
+      - name: Write the signing key for nfpm
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+        run: |
+          umask 077
+          printf '%s\n' "$GPG_PRIVATE_KEY" > "$RUNNER_TEMP/signing-key.asc"
+      - name: Release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GPG_FINGERPRINT: ${{ steps.gpg.outputs.fingerprint }}
+          GPG_KEY_FILE: ${{ runner.temp }}/signing-key.asc
+          NFPM_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+          # with a candidate and the release on one commit, GoReleaser would pick either
+          GORELEASER_CURRENT_TAG: ${{ github.ref_name }}
+          DOCS_VERSION: ${{ github.ref_name }}
+        run: make release
+      - name: Remove the signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/signing-key.asc"
+      - id: checksums
+        run: echo "file=dist/autopackager_${GITHUB_REF_NAME#v}_checksums.txt" >> "$GITHUB_OUTPUT"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: ${{ steps.checksums.outputs.file }}

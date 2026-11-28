@@ -1,0 +1,102 @@
+# yaml-language-server: $schema=https://goreleaser.com/static/schema.json
+# Releases of autopackager itself (.specs/releases.md).
+version: 2
+
+project_name: autopackager
+
+env:
+  - CGO_ENABLED=0
+
+before:
+  hooks:
+    - go mod verify
+
+builds:
+  - &build
+    id: unix
+    main: ./cmd/autopackager
+    binary: autopackager
+    goos: [linux, darwin]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags:
+      - -s -w
+      - -X github.com/dihedron/autopackager/pkg/metadata.Version={{ .Version }}
+      - -X github.com/dihedron/autopackager/pkg/metadata.Commit={{ .FullCommit }}
+      - -X github.com/dihedron/autopackager/pkg/metadata.Date={{ .CommitDate }}
+    mod_timestamp: "{{ .CommitTimestamp }}"
+  - <<: *build
+    id: windows
+    goos: [windows]
+    goarch: [amd64, arm64]
+    # GoReleaser builds no MSI: see tools/msi
+    hooks:
+      post:
+        - cmd: go run ./tools/msi -arch {{ .Arch }} -version {{ .Version }} -binary "{{ .Path }}" -out dist/msi
+          env: [GOOS=, GOARCH=]
+          output: true
+
+archives:
+  - formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files: [LICENSE, README.md]
+
+nfpms:
+  - ids: [unix]
+    package_name: autopackager
+    file_name_template: "{{ .ProjectName }}_{{ .Version }}_linux_{{ .Arch }}"
+    maintainer: "Andrea Funtò <dihedron.dev@gmail.com>"
+    vendor: "Andrea Funtò"
+    description: Repackages upstream releases as deb, rpm, apk and MSI packages.
+    homepage: https://github.com/dihedron/autopackager
+    license: BSD-3-Clause
+    formats: [deb, rpm, apk]
+    bindir: /usr/bin
+    section: utils
+    contents:
+      - src: LICENSE
+        dst: /usr/share/doc/autopackager/LICENSE
+      - src: README.md
+        dst: /usr/share/doc/autopackager/README.md
+    # apk needs an RSA key in PEM form, which the GPG release key is not: apk
+    # packages are covered by the signed checksums and the attestation only
+    rpm:
+      signature:
+        key_file: '{{ if index .Env "GPG_KEY_FILE" }}{{ .Env.GPG_KEY_FILE }}{{ end }}'
+    deb:
+      signature:
+        key_file: '{{ if index .Env "GPG_KEY_FILE" }}{{ .Env.GPG_KEY_FILE }}{{ end }}'
+        type: origin
+
+source:
+  enabled: true
+  name_template: "{{ .ProjectName }}_{{ .Version }}_source"
+
+sboms:
+  - cmd: syft
+    artifacts: package
+    documents: ["${artifact}.cdx.json"]
+    args: ["$artifact", "--output", "cyclonedx-json=$document"]
+
+checksum:
+  # the signature of the checksums covers these files too
+  extra_files: &extra
+    - glob: ./dist/msi/*.msi
+    - glob: ./build/docs/*.pdf
+
+signs:
+  - artifacts: checksum
+    signature: "${artifact}.asc"
+    args: [--batch, --yes, --local-user, "{{ .Env.GPG_FINGERPRINT }}", --armor, --output, "${signature}", --detach-sign, "${artifact}"]
+
+changelog:
+  sort: asc
+  filters:
+    exclude: ["^docs:", "^test:", "^ci:"]
+
+release:
+  prerelease: auto
+  extra_files: *extra
