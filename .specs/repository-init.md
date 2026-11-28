@@ -1,0 +1,80 @@
+# SPEC-003: `repository init`
+
+Status: APPROVED (2026-11-29).
+
+## 1. Goal
+
+Setting up a packaging repository means writing `autopackage.yaml` and the caller workflow
+by hand. `autopackager repository init` generates both from the upstream project and, if
+asked, sets up the signing keys. It replaces the never built `repo init` of SPEC-001.
+
+## 2. Behaviour
+
+```
+autopackager repository init [--interactive] [--upstream OWNER/NAME|golang]
+                             [--pin SHA] [--file autopackage.yaml] [--replace]
+```
+
+- Writes `autopackage.yaml` and `.github/workflows/package.yml`. If either exists, it
+  writes nothing unless `--replace`. For `golang` it also writes `etc/google-golang.sh`,
+  which the package contents name, if that file is missing.
+- Both modes retrieve what they can (directory, git, `gh`, the downloaded archive).
+- Guesses (used as values without `--interactive`, proposed as defaults with it):
+  - name: directory name without the `autopackager-` prefix; upstream: `NAME/NAME`, or
+    `golang` for the name `golang`; `--upstream` overrides;
+  - maintainer: git `user.name` and `user.email`;
+  - from `gh`: description, license, homepage, vendor; from the latest release: tag
+    pattern, Linux `tar.gz` and Windows `zip` asset patterns for `amd64` and `arm64`,
+    checksums file, GitHub digest; `msi` only when Windows assets exist; a new random
+    MSI upgrade code;
+  - from the downloaded, verified `amd64` archives (existing source and `archive.Extract`):
+    executable path and LICENSE file. Nothing from them is executed;
+  - `test`: `[NAME, --version]`, expecting `{version}`; asset names
+    `NAME-{arch_name}-{version}`; `minAge` 24h;
+  - `golang`: the fixed contents of the golang descriptor.
+- Workflow pin: the commit the binary was built from, if it is a full SHA, or `--pin`.
+  Cron minute derived from the name.
+- Without `--interactive`: both files are always written. Every unknown value becomes a
+  placeholder such as `<maintainer name>`, `<maintainer email>`, `<upstream repository>`
+  or `<autopackager commit SHA>`; this includes values that are ambiguous and everything
+  that needs an unreachable upstream or `gh` (with a warning). The command lists the
+  placeholders and the next commands, and exits 0. No key step.
+- Placeholders never get into a package: `descriptor.Parse` refuses a descriptor that
+  still holds one of these exact strings, so `descriptor validate` and builds fail until
+  they are filled; GitHub refuses the workflow pin placeholder.
+- With `--interactive`: asks every value, proposing the guess as the default in brackets
+  (Enter keeps it; no default when unknown). An empty or invalid answer is asked again.
+  Shows the files and asks to write them. End of input writes nothing. Then asks, one
+  confirmation each: generate keys (directory, default `~/autopackager-keys/NAME`),
+  publish the public keys, upload the private ones (existing `keys.Generate`, `Publish`,
+  `Upload`; default no; remind to commit and push the public keys before uploading). A
+  failing key step keeps the files and prints the remaining commands.
+
+## 3. Threat model
+
+| # | Threat | Mitigation |
+|---|---|---|
+| I1 | Hostile upstream metadata or asset names inject YAML or nFPM keys | Every value YAML encoded into the template; a guess that fails validation is replaced by a placeholder; `$` removed from free text |
+| I2 | Terminal escape sequences in upstream text | Control characters stripped before printing |
+| I3 | Hostile archive | Existing verified download and safe extraction into a temporary directory |
+| I4 | Wrong upstream guessed (`NAME/NAME` squatted) | Upstream printed prominently; interactive confirms it; the user reviews the files before commit |
+| I5 | Overwriting a repository's files, including through symlinks | Refused without `--replace`; replace the directory entry, never follow a link |
+| I6 | Keys created or uploaded unnoticed | Only interactive, each step confirmed, default no; existing safeguards of `keys` |
+
+## 4. Acceptance criteria
+
+1. Fake gitleaks and golang upstreams give descriptors equivalent to the committed ones
+   (except upgrade code, description, maintainer, `section`, `rpm` and the test command) and the expected workflow.
+2. Unknown maintainer, missing verification, ambiguous executable, missing pin and an
+   unreachable upstream give both files with the matching placeholders; such a descriptor
+   fails `descriptor validate`. Existing files fail with nothing written.
+3. Interactive: guesses are the defaults, scripted answers override them, invalid answers
+   are asked again, end of input writes nothing; key steps run only after "y", in order.
+4. Hostile metadata and names never yield injected keys: the output is valid YAML and
+   either passes validation or fails only on placeholders (fuzz).
+5. Real run for gitleaks in an empty directory: `release build` and `release test` pass.
+
+## 5. Not included
+
+GitLab (SPEC-004), generating README or `.gitignore`, upstream sources other than
+GitHub and golang, creating the GitHub repository.

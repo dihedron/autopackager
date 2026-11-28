@@ -12,6 +12,7 @@
 | `internal/packaging` | Builds one package with nFPM |
 | `internal/build` | Fetches, extracts and packages one architecture |
 | `internal/release` | Plans and publishes GitHub releases |
+| `internal/scaffold` | Writes the files of a new packaging repository |
 | `internal/keys` | Creates and installs signing keys |
 | `internal/installtest` | Installs packages and checks them |
 | `tools/msi` | MSI installers of autopackager itself |

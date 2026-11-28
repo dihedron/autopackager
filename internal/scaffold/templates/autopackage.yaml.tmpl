@@ -1,0 +1,82 @@
+apiVersion: autopackager/v1
+
+upstream:
+{{- if .Golang }}
+  type: golang
+{{- else }}
+  type: github
+  repo: {{ q .Repo }}
+  tag: {{ q .Tag }}
+  asset:
+    linux: {{ q .LinuxAsset }}
+{{- if .Windows }}
+    windows: {{ q .WindowsAsset }}
+{{- end }}
+  minAge: 24h
+  verify:
+{{- with .Checksums }}
+    - type: checksums-file
+      asset: {{ q . }}
+{{- end }}
+{{- if .Digest }}
+    - type: github-digest
+{{- end }}
+{{- end }}
+
+architectures:
+{{- range .Architectures }}
+  {{ .Arch }}: { {{ if not $.Golang }}upstream: { linux: {{ q .Linux }}{{ if $.Windows }}, windows: {{ q .Windows }}{{ end }} }, {{ end }}name: {{ q .Name }} }
+{{- end }}
+
+release:
+  tag: {{ q .ReleaseTag }}
+  asset: {{ q .ReleaseAsset }}
+  formats: [{{ join .Formats }}]
+
+package:
+  name: {{ q .Name }}
+  epoch: "1"
+  maintainer: {{ q .Maintainer }}
+  description: {{ q .Description }}
+  vendor: {{ q .Vendor }}
+  homepage: {{ q .Homepage }}
+  license: {{ q .License }}
+  contents:
+{{- if .Golang }}
+    - src: upstream:go/
+      dst: /opt/go/
+      type: tree
+    - src: etc/google-golang.sh
+      dst: /etc/profile.d/google-golang.sh
+      file_info: { mode: 0644 }
+{{- else }}
+    - src: {{ q (print "upstream:" .Binary) }}
+      dst: {{ q (print "/usr/bin/" .Command) }}
+      file_info: { mode: 0755 }
+{{- with .LicenseFile }}
+    - src: {{ q (print "upstream:" .) }}
+      dst: {{ q (print "/usr/share/doc/" $.Name "/LICENSE") }}
+{{- end }}
+{{- end }}
+{{- if .Windows }}
+  msi:
+    # never change it: it ties the versions of the installer together
+    upgrade_code: {{ q .UpgradeCode }}
+    # an executable without a version resource must stay listed; remove it otherwise
+    file_versions: { {{ q (print "/" .Command ".exe") }}: "" }
+    environment:
+      - { name: PATH, value: "[INSTALLFOLDER]", mode: append }
+  overrides:
+    msi:
+      contents:
+        - src: {{ q (print "upstream:" .WindowsBinary) }}
+          dst: {{ q (print "/" .Command ".exe") }}
+{{- with .WindowsLicense }}
+        - src: {{ q (print "upstream:" .) }}
+          dst: /LICENSE
+{{- end }}
+{{- end }}
+
+test:
+  command: [{{ join .TestCommand }}]
+  expect: {{ q .Expect }}

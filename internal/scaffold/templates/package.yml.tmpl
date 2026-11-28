@@ -1,0 +1,22 @@
+# Packages the latest {{ .Name }} release with autopackager.
+name: package
+on:
+  schedule: [{ cron: "{{ .Minute }} */6 * * *" }]
+  workflow_dispatch:
+    inputs:
+      version:  { type: string, description: "Upstream version (default: the latest)" }
+      revision: { type: string, default: "0", description: "Packaging revision, 2 or more" }
+      omit:     { type: string, description: "OS/ARCH targets to leave out" }
+      dry_run:  { type: boolean, default: false, description: "Throwaway keys, publish nothing" }
+permissions: {}
+jobs:
+  package:
+    # pinned commit: this code signs the packages
+    uses: dihedron/autopackager/.github/workflows/package.yml@{{ .Pin }}{{ with .PinVersion }} # {{ . }}{{ end }}
+    permissions: { contents: write, id-token: write, attestations: write }
+    with:
+      version: {{ "${{ inputs.version }}" }}
+      revision: {{ "${{ inputs.revision || '0' }}" }}
+      omit: {{ "${{ inputs.omit }}" }}
+      dry-run: {{ "${{ inputs.dry_run == true }}" }}
+    secrets: inherit

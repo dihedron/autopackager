@@ -15,6 +15,7 @@ token of each packaging repository; autopackager itself, which every consumer ru
 | autopackager or an action compromised | Pinned SHAs; secret and vulnerability scans |
 | Over-privileged token | No permissions by default; write access only to publish |
 | Partial or overwritten release | Draft first; every asset checked; published releases untouched |
+| Hostile or wrong upstream in `repository init` | Values encoded and validated; verified downloads, nothing executed; the user reviews the files |
 | Maintainer scripts run as root | Only from the packaging repository, reviewed like code |
 | Pull request publishes something | Publishing only from `main`, on schedule or by hand |
 | Unsigned MSI replaced | Signed checksums and attestation; **Windows verifies nothing** |

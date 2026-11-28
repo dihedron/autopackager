@@ -1,7 +1,12 @@
 # Setting up a packaging repository
 
-1. Create the repository and write `autopackage.yaml` (see *Descriptor reference*).
-2. Check it and try a build:
+1. Create the repository, name it `autopackager-NAME`, and in its clone run:
+
+    ```bash
+    $> autopackager repository init --interactive   # or --upstream OWNER/NAME
+    ```
+
+2. Check the files and try a build:
 
     ```bash
     $> autopackager descriptor validate
@@ -9,9 +14,24 @@
     $> autopackager release build --arch amd64 --version <version>
     ```
 
-3. Add the workflow below.
-4. Push, and run the workflow once as a dry run.
-5. Create and upload the signing keys (see *Signing keys*).
+3. Commit, push, and run the workflow once as a dry run.
+4. Create and upload the signing keys (see *Signing keys*), unless done in step 1.
+
+## What `repository init` writes
+
+It reads what it can from the directory name, `git config`, the GitHub CLI (description,
+license, latest release and its assets) and the verified upstream archives, of which it
+only looks at the file names and first bytes. Review the result: a guess can be wrong,
+including the upstream repository itself.
+
+Without `--interactive` every value it cannot find is written as a placeholder, such as
+`<maintainer email>` or `<executable path>`, and listed. `descriptor validate` and builds
+fail until all are filled in.
+
+With `--interactive` it asks for each value, proposing the guess as the default, shows the
+files and asks before writing them. It then offers to generate the signing keys, publish
+the public ones and upload the private ones, one confirmation each, default no. Existing
+files are overwritten only with `--replace`, existing keys never.
 
 ## The workflow
 

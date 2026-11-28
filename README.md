@@ -5,7 +5,7 @@ and publishes them as GitHub releases. Design: [`.specs/autopackager.md`](.specs
 The full guide (setup, operation, architecture) is a PDF attached to each release, built
 from [`docs/guide`](docs/guide).
 
-**Work in progress.** Not yet there: `key show`, `repo init` and the composite action.
+**Work in progress.** Not yet there: `key show` and the composite action.
 
 ## Install
 
@@ -59,6 +59,15 @@ package:
 Windows it installs the MSI on the machine itself: use a disposable one.
 
 ## Set up a packaging repository
+
+In the clone of a new repository named `autopackager-NAME`:
+
+```bash
+$> autopackager repository init --interactive   # asks each value, offers the key setup
+$> autopackager repository init --upstream OWNER/NAME   # writes files; fill the <placeholders>
+```
+
+Then check the files, which hold guesses, as described below.
 
 It holds `autopackage.yaml`, the public keys, any extra file the packages carry and this
 workflow, `.github/workflows/package.yml`:

@@ -100,6 +100,12 @@ func Parse(b []byte) (*Descriptor, error) {
 	if len(b) > maxSize {
 		return nil, fmt.Errorf("descriptor larger than %d bytes", maxSize)
 	}
+	var raw yaml.Node
+	if err := yaml.Unmarshal(b, &raw); err == nil { // decoding errors are reported below
+		if err := unfilled(&raw); err != nil {
+			return nil, err
+		}
+	}
 	dec := yaml.NewDecoder(bytes.NewReader(b))
 	dec.KnownFields(true)
 	var d Descriptor
@@ -158,6 +164,26 @@ func checkTemplate(field, template string, allowed, required []string) error {
 		return fmt.Errorf("%s: invalid value %q", field, template)
 	}
 	return nil
+}
+
+// ValidTemplate reports whether a name or tag holds only the allowed placeholders
+// and holds the required ones.
+func ValidTemplate(template string, allowed, required []string) bool {
+	return checkTemplate("", template, allowed, required) == nil
+}
+
+// ValidRepo reports whether s is a GitHub "owner/name".
+func ValidRepo(s string) bool { return repoRE.MatchString(s) }
+
+// ValidPackageName reports whether s can name a package.
+func ValidPackageName(s string) bool { return pkgRE.MatchString(s) }
+
+// ValidName reports whether s can be an architecture or file name.
+func ValidName(s string) bool { return nameRE.MatchString(s) }
+
+// ValidPath reports whether s can be a content source inside a download.
+func ValidPath(s string) bool {
+	return filepath.IsLocal(s) && !strings.ContainsAny(s, `{}[]*?\$`)
 }
 
 // checkRelease validates the release section and returns the operating systems

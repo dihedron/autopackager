@@ -9,7 +9,9 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"os/exec"
 	"os/signal"
+	"regexp"
 	"runtime"
 	"strings"
 
@@ -21,6 +23,7 @@ import (
 	"github.com/dihedron/autopackager/internal/keys"
 	"github.com/dihedron/autopackager/internal/packaging"
 	"github.com/dihedron/autopackager/internal/release"
+	"github.com/dihedron/autopackager/internal/scaffold"
 	"github.com/dihedron/autopackager/internal/source"
 	"github.com/dihedron/autopackager/internal/version"
 	"github.com/dihedron/autopackager/pkg/metadata"
@@ -39,6 +42,9 @@ type options struct {
 		Test    testCmd    `command:"test" description:"Install the built packages and check them"`
 		Publish publishCmd `command:"publish" description:"Publish the built packages as a GitHub release"`
 	} `command:"release" description:"Upstream releases and their packages"`
+	Repository struct {
+		Init repositoryInitCmd `command:"init" description:"Write autopackage.yaml and the workflow of a new packaging repository"`
+	} `command:"repository" description:"A packaging repository"`
 	Key struct {
 		Generate keyGenerateCmd `command:"generate" description:"Create the signing keys in a new directory"`
 		Publish  keyPublishCmd  `command:"publish" description:"Copy the public keys to keys/"`
@@ -264,6 +270,87 @@ func (c *keyUploadCmd) Execute([]string) error {
 		}
 		return strings.EqualFold(strings.TrimSpace(answer), "y")
 	})
+}
+
+type repositoryInitCmd struct {
+	common
+	Interactive bool   `long:"interactive" description:"Ask for every value, then offer to set up the signing keys"`
+	Upstream    string `long:"upstream" value-name:"OWNER/NAME" description:"Upstream repository on GitHub, or golang (default: guessed from the directory name)"`
+	Pin         string `long:"pin" value-name:"SHA" description:"Commit of autopackager the workflow calls (default: the one this binary was built from)"`
+	Replace     bool   `long:"replace" description:"Overwrite existing files"`
+}
+
+var (
+	commitRE  = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	releaseRE = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$`)
+)
+
+func (c *repositoryInitCmd) Execute([]string) error {
+	if c.Upstream != "" && c.Upstream != "golang" && !descriptor.ValidRepo(c.Upstream) {
+		return fmt.Errorf("--upstream %q: expected OWNER/NAME or golang", c.Upstream)
+	}
+	if c.Pin != "" && !commitRE.MatchString(c.Pin) {
+		return fmt.Errorf("--pin %q: expected a full commit SHA", c.Pin)
+	}
+	o := scaffold.Options{Dir: ".", File: c.File, Upstream: c.Upstream, Pin: c.Pin, Replace: c.Replace,
+		GitName: gitConfig("user.name"), GitEmail: gitConfig("user.email"),
+		GH: release.RunGH, Source: source.New, Out: os.Stdout, Keys: keySetup{}}
+	if o.Pin == "" && commitRE.MatchString(metadata.Commit) {
+		o.Pin = metadata.Commit
+		if releaseRE.MatchString(metadata.Version) {
+			o.PinVersion = "v" + metadata.Version
+		}
+	}
+	if c.Interactive {
+		o.In = os.Stdin
+		signal.Reset(os.Interrupt) // Ctrl-C must end a waiting prompt
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return fmt.Errorf("home directory: %w", err)
+		}
+		o.Home = home
+	}
+	result, err := scaffold.Run(ctx, o)
+	for _, f := range result.Files {
+		fmt.Println("written:", f)
+	}
+	if err != nil {
+		return err
+	}
+	if len(result.Placeholders) > 0 {
+		fmt.Println("fill in these placeholders:", strings.Join(result.Placeholders, ", "))
+	}
+	fmt.Println(`next:
+  autopackager descriptor validate
+  autopackager release build --arch amd64
+  commit and push, then run the "package" workflow with dry_run`)
+	if !c.Interactive {
+		fmt.Println(`  autopackager key generate --out DIR, then key publish and key upload --from DIR`)
+	}
+	return nil
+}
+
+// gitConfig returns a git setting, empty if git cannot tell.
+func gitConfig(key string) string {
+	out, err := exec.CommandContext(ctx, "git", "config", "--get", key).Output()
+	if err != nil {
+		slog.Warn("git setting not available", "key", key, "error", err)
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// keySetup runs the key commands on behalf of "repository init"; it replaces nothing.
+type keySetup struct{}
+
+func (keySetup) Generate(dir, name, maintainer string) error {
+	return keys.Generate(dir, name, maintainer)
+}
+
+func (keySetup) Publish(from, repo, name string) error { return keys.Publish(from, repo, name, false) }
+
+func (keySetup) Upload(ctx context.Context, from, name string, confirm func(string) bool) error {
+	return keys.Upload(ctx, release.RunGHInput, from, name, false, confirm)
 }
 
 type publishCmd struct {
