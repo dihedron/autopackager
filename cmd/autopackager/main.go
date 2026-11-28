@@ -2,6 +2,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,12 +10,15 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"runtime"
 	"strings"
 
 	flags "github.com/jessevdk/go-flags"
 
 	"github.com/dihedron/autopackager/internal/build"
 	"github.com/dihedron/autopackager/internal/descriptor"
+	"github.com/dihedron/autopackager/internal/installtest"
+	"github.com/dihedron/autopackager/internal/keys"
 	"github.com/dihedron/autopackager/internal/packaging"
 	"github.com/dihedron/autopackager/internal/release"
 	"github.com/dihedron/autopackager/internal/source"
@@ -32,8 +36,14 @@ type options struct {
 		Show    showCmd    `command:"show" description:"Show an upstream release and what would be built"`
 		Plan    planCmd    `command:"plan" description:"Print the JSON build matrix of what is missing"`
 		Build   buildCmd   `command:"build" description:"Download, verify and package one architecture"`
+		Test    testCmd    `command:"test" description:"Install the built packages and check them"`
 		Publish publishCmd `command:"publish" description:"Publish the built packages as a GitHub release"`
 	} `command:"release" description:"Upstream releases and their packages"`
+	Key struct {
+		Generate keyGenerateCmd `command:"generate" description:"Create the signing keys in a new directory"`
+		Publish  keyPublishCmd  `command:"publish" description:"Copy the public keys to keys/"`
+		Upload   keyUploadCmd   `command:"upload" description:"Store the private keys in the GitHub release environment"`
+	} `command:"key" description:"Signing keys of a packaging repository"`
 	Version versionCmd `command:"version" description:"Show version information"`
 }
 
@@ -119,7 +129,8 @@ func (c *showCmd) Execute([]string) error {
 
 type planCmd struct {
 	selection
-	Revision int `long:"revision" description:"Packaging revision (2 or more), manual re-release"`
+	Revision        int  `long:"revision" description:"Packaging revision (2 or more), manual re-release"`
+	IgnorePublished bool `long:"ignore-published" description:"Plan even what is already released, for dry runs"`
 }
 
 func (c *planCmd) Execute([]string) error {
@@ -130,7 +141,12 @@ func (c *planCmd) Execute([]string) error {
 	if err != nil {
 		return err
 	}
-	p, err := plan(d, rel, c.Revision)
+	var p release.Plan
+	if c.IgnorePublished {
+		p, err = release.NewPlan(d, rel, nil, c.Revision)
+	} else {
+		p, err = plan(d, rel, c.Revision)
+	}
 	if err != nil {
 		return err
 	}
@@ -166,6 +182,88 @@ func (c *buildCmd) Execute([]string) error {
 		fmt.Println(p)
 	}
 	return nil
+}
+
+type testCmd struct {
+	common
+	Version  string `long:"version" required:"true" description:"Version of the built packages"`
+	Arch     string `long:"arch" required:"true" description:"amd64 or arm64"`
+	Revision int    `long:"revision" default:"1" description:"Packaging revision"`
+	Dir      string `long:"dir" default:"dist" description:"Directory holding the packages"`
+	Keys     string `long:"keys" default:"keys" description:"Directory holding the public keys"`
+	Previous string `long:"previous" value-name:"FILE" description:"Earlier package to upgrade from"`
+}
+
+func (c *testCmd) Execute([]string) error {
+	v, err := version.Parse(c.Version)
+	if err != nil {
+		return err
+	}
+	d, err := c.load()
+	if err != nil {
+		return err
+	}
+	return installtest.Run(ctx, installtest.Options{Descriptor: d, Version: v.String(), Revision: c.Revision, Arch: c.Arch,
+		Dir: c.Dir, Keys: c.Keys, Previous: c.Previous, OS: runtime.GOOS, Run: installtest.Exec, Log: os.Stderr})
+}
+
+type keyGenerateCmd struct {
+	common
+	Out string `long:"out" required:"true" value-name:"DIR" description:"New or empty directory outside git work trees"`
+}
+
+func (c *keyGenerateCmd) Execute([]string) error {
+	d, err := c.load()
+	if err != nil {
+		return err
+	}
+	if err := keys.Generate(c.Out, d.Package.Name, d.Package.Maintainer); err != nil {
+		return err
+	}
+	fmt.Printf("Keys of %s written to %s. After \"key publish\" and \"key upload\",\n"+
+		"move the directory to offline storage or delete it.\n", d.Package.Name, c.Out)
+	return nil
+}
+
+type keyPublishCmd struct {
+	common
+	From    string `long:"from" required:"true" value-name:"DIR" description:"Key directory"`
+	Replace bool   `long:"replace" description:"Replace existing keys (rotation)"`
+}
+
+func (c *keyPublishCmd) Execute([]string) error {
+	d, err := c.load()
+	if err != nil {
+		return err
+	}
+	return keys.Publish(c.From, ".", d.Package.Name, c.Replace)
+}
+
+type keyUploadCmd struct {
+	common
+	From    string `long:"from" required:"true" value-name:"DIR" description:"Key directory"`
+	Replace bool   `long:"replace" description:"Replace existing secrets (rotation)"`
+	Yes     bool   `long:"yes" description:"Do not ask for confirmation"`
+}
+
+func (c *keyUploadCmd) Execute([]string) error {
+	d, err := c.load()
+	if err != nil {
+		return err
+	}
+	return keys.Upload(ctx, release.RunGHInput, c.From, d.Package.Name, c.Replace, func(repo string) bool {
+		fmt.Printf("Upload the private keys of %s to the \"release\" environment of %s? [y/N] ", d.Package.Name, repo)
+		if c.Yes {
+			fmt.Println("y (--yes)")
+			return true
+		}
+		answer, err := bufio.NewReader(os.Stdin).ReadString('\n')
+		if err != nil {
+			slog.Error("reading the answer", "error", err)
+			return false
+		}
+		return strings.EqualFold(strings.TrimSpace(answer), "y")
+	})
 }
 
 type publishCmd struct {

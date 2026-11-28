@@ -23,9 +23,14 @@ type GH func(ctx context.Context, args ...string) ([]byte, error)
 
 // RunGH is the real GitHub CLI.
 func RunGH(ctx context.Context, args ...string) ([]byte, error) {
+	return RunGHInput(ctx, nil, args...)
+}
+
+// RunGHInput is RunGH with a standard input, the only way secrets are passed.
+func RunGHInput(ctx context.Context, stdin io.Reader, args ...string) ([]byte, error) {
 	var stderr bytes.Buffer
 	cmd := exec.CommandContext(ctx, "gh", args...)
-	cmd.Stderr = &stderr
+	cmd.Stdin, cmd.Stderr = stdin, &stderr
 	out, err := cmd.Output()
 	if err != nil {
 		return nil, fmt.Errorf("gh %s: %w: %s", strings.Join(args[:2], " "), err, strings.TrimSpace(stderr.String()))

@@ -34,19 +34,26 @@ workflow is the main entry point and the action is the building block.
 ```
 autopackager descriptor validate
 autopackager release show    [--version V]
-autopackager release plan    [--version V [--omit OS/ARCH]...] [--revision N]
+autopackager release plan    [--version V [--omit OS/ARCH]...] [--revision N] [--ignore-published]
 autopackager release build   --arch A --version V [--revision N] [--output dist]
+autopackager release test    --arch A --version V [--revision N] [--dir dist] [--keys keys] [--previous FILE]
 autopackager release publish --version V [--revision N] [--omit OS/ARCH]... --dir dist
 autopackager repo init
 autopackager key generate    --out DIR
-autopackager key publish     --from DIR
-autopackager key upload      --from DIR [--replace]
+autopackager key publish     --from DIR [--replace]
+autopackager key upload      --from DIR [--replace] [--yes]
 autopackager key show
 autopackager version         [-v]
 ```
 
 `release build` works locally without GitHub, and produces unsigned packages when no key
 is configured. This replaces the per-project Makefiles.
+
+`release test` installs the built packages and needs no private key. On Linux it runs one
+container per format (§8). On Windows it installs the MSI on the machine it runs on, so it
+belongs on a disposable runner. `--previous` installs an earlier package first, to test the
+upgrade. `release plan --ignore-published` plans even a version already released, for dry
+runs.
 
 ### 2.2 Libraries
 
@@ -167,6 +174,7 @@ on:
     inputs:
       version:  { type: string }
       revision: { type: string, default: "0" }
+      omit:     { type: string }
       dry_run:  { type: boolean, default: false }
 permissions: {}
 jobs:
@@ -175,13 +183,17 @@ jobs:
     permissions: { contents: write, id-token: write, attestations: write }
     with:
       version: ${{ inputs.version }}
-      revision: ${{ inputs.revision }}
+      revision: ${{ inputs.revision || '0' }}
+      omit: ${{ inputs.omit }}
       dry-run: ${{ inputs.dry_run == true }}
     secrets: inherit
 ```
 
 Jobs: **plan** (read only), **build** (matrix per architecture: download, verify, extract,
-package, sign, smoke test), **publish** (draft, upload, count, make public). Signing
+package, sign), **test** (`release test` per architecture and operating system, on native
+runners that never receive a secret, so upstream binaries never run where private keys
+are), **publish** (attest, draft, upload, count, make public; only from `main`, on a schedule
+or manual run, never on a dry run). Signing
 secrets `GPG_PRIVATE_KEY`, `GPG_PASSPHRASE`, `APK_PRIVATE_KEY` live in the consumer's
 `release` environment, restricted to `main`, one set of keys per repository. Public keys are
 `keys/<package name>.gpg.pub` and `keys/<package name>.rsa.pub`; the latter is also the apk
@@ -225,7 +237,7 @@ token of each consumer repository; autopackager itself, which every consumer run
 | T3 | Hostile tag, version or asset name reaches shell, paths or tags | Strict version grammar; all names built from the descriptor; downloaded names must match exactly; values reach workflow steps through environment variables only |
 | T4 | Malicious archive: path traversal, absolute paths, escaping links, device files, bombs | Own extraction into an empty directory through `os.Root`; reject such entries; limits on size and file count; drop setuid and setgid bits |
 | T5 | Descriptor reads files outside its sources (e.g. runner files into a package) | `src` must resolve inside the repository or the extracted tree, symlinks included; nFPM environment expansion is not applied to descriptor values |
-| T6 | Upstream binary steals the signing keys during the smoke test | Smoke test containers get only the packages and **public** keys, and no network after test prerequisites are installed (prebuilt test image or two stages) |
+| T6 | Upstream binary steals the signing keys during the installation test | The test job has no secrets; its containers get only the package and **public** keys, and no network (prerequisites are installed in a prepared image) |
 | T7 | Signing keys leaked | Protected environment; keys written to a mode 0700 temporary directory and removed; never logged; pull requests get no secrets; dry runs use throwaway keys |
 | T8 | Compromise of autopackager or of an action spreads to all consumers | Consumers pin a commit SHA; third-party actions pinned by SHA; branch protection on autopackager; `govulncheck` and secret scan in CI |
 | T9 | Over-privileged token | `permissions: {}` by default; write access only in publish |
