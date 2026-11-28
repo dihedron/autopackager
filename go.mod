@@ -57,4 +57,4 @@ require (
 
 replace go.digitalxero.dev/go-msi => github.com/dihedron/go-msi v0.5.6-0.20261128202924-af7611a3c29f
 
-replace github.com/goreleaser/nfpm/v2 => github.com/dihedron/nfpm/v2 v2.49.1-0.20261128203019-80116279c536
+replace github.com/goreleaser/nfpm/v2 => github.com/dihedron/nfpm/v2 v2.49.1-0.20261128234920-a69d96227efa

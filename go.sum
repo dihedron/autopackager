@@ -37,8 +37,8 @@ github.com/davecgh/go-spew v1.1.0/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSs
 github.com/davecgh/go-spew v1.1.1/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
 github.com/dihedron/go-msi v0.5.6-0.20261128202924-af7611a3c29f h1:XPMszSdMNKn95XPWgHytV1MsfhA18cFZnGztNVX+dbo=
 github.com/dihedron/go-msi v0.5.6-0.20261128202924-af7611a3c29f/go.mod h1:35kwoGr7xw3X4JQdNLZLsKozJiuQgLCNbadpE9dNZEk=
-github.com/dihedron/nfpm/v2 v2.49.1-0.20261128203019-80116279c536 h1:PLbFpVaR2S4hTLky4j7RDfh9ezROszjkes4kFbCgJF8=
-github.com/dihedron/nfpm/v2 v2.49.1-0.20261128203019-80116279c536/go.mod h1:zxlLxd3uwiU+zK7Z7bS7DiGwrsbZO3sk2GTo3Qi4nck=
+github.com/dihedron/nfpm/v2 v2.49.1-0.20261128234920-a69d96227efa h1:VKX+KRQk61lVMUUNhrsSjJITNYEvdDNa/vg/JKOdihE=
+github.com/dihedron/nfpm/v2 v2.49.1-0.20261128234920-a69d96227efa/go.mod h1:zxlLxd3uwiU+zK7Z7bS7DiGwrsbZO3sk2GTo3Qi4nck=
 github.com/elazarl/goproxy v1.7.2 h1:Y2o6urb7Eule09PjlhQRGNsqRfPmYI3KKQLFpCAV3+o=
 github.com/elazarl/goproxy v1.7.2/go.mod h1:82vkLNir0ALaW14Rc399OTTjyNREgmdL2cVoIbS6XaE=
 github.com/emirpasic/gods v1.18.1 h1:FXtiHYKDGKCW2KzwZKx0iC0PQmdlorYgdFG9jPXJ1Bc=
