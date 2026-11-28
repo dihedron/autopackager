@@ -55,6 +55,6 @@ require (
 	software.sslmate.com/src/go-pkcs12 v0.7.3 // indirect
 )
 
-replace go.digitalxero.dev/go-msi => github.com/dihedron/go-msi v0.5.6-0.20261128093226-4cd180ba56b7
+replace go.digitalxero.dev/go-msi => github.com/dihedron/go-msi v0.5.6-0.20261128104127-51a66729c028
 
-replace github.com/goreleaser/nfpm/v2 => github.com/dihedron/nfpm/v2 v2.49.1-0.20261128093349-f76964345033
+replace github.com/goreleaser/nfpm/v2 => github.com/dihedron/nfpm/v2 v2.49.1-0.20261128111241-d438994b4d09
