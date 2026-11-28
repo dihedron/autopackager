@@ -1,0 +1,376 @@
+// Package descriptor loads and validates autopackage.yaml (SPEC-001 §3).
+// The file steers what ends up in packages installed as root, so anything not
+// explicitly allowed is rejected.
+package descriptor
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/goreleaser/nfpm/v2"
+	"go.yaml.in/yaml/v3"
+)
+
+const (
+	// APIVersion is the only supported descriptor version.
+	APIVersion = "autopackager/v1"
+	// UpstreamPrefix marks a content source inside the extracted download.
+	UpstreamPrefix = "upstream:"
+
+	maxSize = 1 << 20
+)
+
+// Descriptor is a validated autopackage.yaml.
+type Descriptor struct {
+	APIVersion    string                  `yaml:"apiVersion"`
+	Upstream      Upstream                `yaml:"upstream"`
+	Architectures map[string]Architecture `yaml:"architectures"`
+	Release       Release                 `yaml:"release"`
+	PackageNode   yaml.Node               `yaml:"package"`
+	Test          Test                    `yaml:"test"`
+
+	// Package is PackageNode in nFPM's own schema.
+	Package *nfpm.Config `yaml:"-"`
+}
+
+// Upstream tells where releases come from and how to verify them.
+type Upstream struct {
+	Type   string            `yaml:"type"`
+	Repo   string            `yaml:"repo"`
+	Tag    string            `yaml:"tag"`
+	Asset  map[string]string `yaml:"asset"` // by operating system
+	Age    *time.Duration    `yaml:"minAge"`
+	Verify []Verification    `yaml:"verify"`
+}
+
+// Verification is one check every downloaded file must pass.
+type Verification struct {
+	Type  string `yaml:"type"`
+	Asset string `yaml:"asset"`
+}
+
+// Architecture maps a package architecture to upstream and file names.
+type Architecture struct {
+	Upstream map[string]string `yaml:"upstream"` // by operating system
+	Name     string            `yaml:"name"`
+}
+
+// Release describes what the packaging repository publishes.
+type Release struct {
+	Tag     string   `yaml:"tag"`
+	Asset   string   `yaml:"asset"`
+	Formats []string `yaml:"formats"`
+}
+
+// Test is the command run after installing a package.
+type Test struct {
+	Command []string `yaml:"command"`
+	Expect  string   `yaml:"expect"`
+}
+
+// Values replace the placeholders of a template.
+type Values struct{ Version, Tag, Arch, ArchName string }
+
+// Expand replaces the placeholders of an already validated template.
+func Expand(template string, v Values) string {
+	return strings.NewReplacer("{version}", v.Version, "{tag}", v.Tag,
+		"{arch}", v.Arch, "{arch_name}", v.ArchName).Replace(template)
+}
+
+// MinAge is how old an upstream release must be before it is packaged.
+func (d *Descriptor) MinAge() time.Duration {
+	switch {
+	case d.Upstream.Age != nil:
+		return *d.Upstream.Age
+	case d.Upstream.Type == "github":
+		return 24 * time.Hour
+	}
+	return 0
+}
+
+// Parse decodes and validates a descriptor.
+func Parse(b []byte) (*Descriptor, error) {
+	if len(b) > maxSize {
+		return nil, fmt.Errorf("descriptor larger than %d bytes", maxSize)
+	}
+	dec := yaml.NewDecoder(bytes.NewReader(b))
+	dec.KnownFields(true)
+	var d Descriptor
+	if err := dec.Decode(&d); err != nil {
+		return nil, fmt.Errorf("decoding descriptor: %w", err)
+	}
+	if err := dec.Decode(new(yaml.Node)); !errors.Is(err, io.EOF) {
+		return nil, errors.New("descriptor must hold exactly one YAML document")
+	}
+	if d.APIVersion != APIVersion {
+		return nil, fmt.Errorf("apiVersion must be %q", APIVersion)
+	}
+	systems, err := d.checkRelease()
+	if err != nil {
+		return nil, err
+	}
+	if err := d.checkUpstream(systems); err != nil {
+		return nil, err
+	}
+	if err := d.checkPackage(); err != nil {
+		return nil, err
+	}
+	if len(d.Test.Command) == 0 || d.Test.Command[0] == "" {
+		return nil, errors.New("test.command is required")
+	}
+	if strings.ContainsAny(placeholders.Replace(d.Test.Expect), "{}") {
+		return nil, errors.New("test.expect: unknown placeholder")
+	}
+	return &d, nil
+}
+
+var (
+	placeholders = strings.NewReplacer("{version}", "")
+	// no separators, globs, spaces or shell characters in names and tags
+	nameRE = regexp.MustCompile(`^[A-Za-z0-9_+][A-Za-z0-9._+-]*$`)
+	repoRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]*[A-Za-z0-9_-][A-Za-z0-9._-]*$`)
+	pkgRE  = regexp.MustCompile(`^[a-z0-9][a-z0-9+.-]+$`)
+	guidRE = regexp.MustCompile(`^\{[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}\}$`)
+)
+
+// checkTemplate validates a name or tag holding placeholders.
+func checkTemplate(field, template string, allowed, required []string) error {
+	for _, r := range required {
+		if !strings.Contains(template, "{"+r+"}") {
+			return fmt.Errorf("%s must contain {%s}", field, r)
+		}
+	}
+	plain := template
+	for _, a := range allowed {
+		plain = strings.ReplaceAll(plain, "{"+a+"}", "x")
+	}
+	if strings.ContainsAny(plain, "{}") {
+		return fmt.Errorf("%s: unknown placeholder in %q", field, template)
+	}
+	if !nameRE.MatchString(plain) {
+		return fmt.Errorf("%s: invalid value %q", field, template)
+	}
+	return nil
+}
+
+// checkRelease validates the release section and returns the operating systems
+// whose upstream files the formats need.
+func (d *Descriptor) checkRelease() ([]string, error) {
+	r := d.Release
+	if err := checkTemplate("release.tag", r.Tag, []string{"version"}, []string{"version"}); err != nil {
+		return nil, err
+	}
+	if err := checkTemplate("release.asset", r.Asset, []string{"version", "arch_name"}, []string{"version", "arch_name"}); err != nil {
+		return nil, err
+	}
+	if len(r.Formats) == 0 {
+		return nil, errors.New("release.formats is required")
+	}
+	var systems []string
+	for i, f := range r.Formats {
+		system := "linux"
+		switch f {
+		case "deb", "rpm", "apk":
+		case "msi":
+			system = "windows"
+		default:
+			return nil, fmt.Errorf("release.formats: unsupported format %q", f)
+		}
+		if slices.Contains(r.Formats[:i], f) {
+			return nil, fmt.Errorf("release.formats: %q listed twice", f)
+		}
+		if !slices.Contains(systems, system) {
+			systems = append(systems, system)
+		}
+	}
+	return systems, nil
+}
+
+func (d *Descriptor) checkUpstream(systems []string) error {
+	u := d.Upstream
+	if d.MinAge() < 0 {
+		return errors.New("upstream.minAge must not be negative")
+	}
+	if len(d.Architectures) == 0 {
+		return errors.New("architectures is required")
+	}
+	for arch, a := range d.Architectures {
+		if arch != "amd64" && arch != "arm64" {
+			return fmt.Errorf("architectures: unsupported architecture %q", arch)
+		}
+		if !nameRE.MatchString(a.Name) {
+			return fmt.Errorf("architectures.%s.name: invalid value %q", arch, a.Name)
+		}
+	}
+	switch u.Type {
+	case "golang":
+		if u.Repo != "" || u.Tag != "" || u.Asset != nil || u.Verify != nil {
+			return errors.New("upstream: golang takes no repo, tag, asset or verify (they are built in)")
+		}
+		for arch, a := range d.Architectures {
+			if a.Upstream != nil {
+				return fmt.Errorf("architectures.%s.upstream: golang uses its own names", arch)
+			}
+		}
+		return nil
+	case "github":
+	default:
+		return fmt.Errorf("upstream.type: unsupported source %q", u.Type)
+	}
+	if !repoRE.MatchString(u.Repo) {
+		return fmt.Errorf("upstream.repo: invalid repository %q", u.Repo)
+	}
+	if err := checkTemplate("upstream.tag", u.Tag, []string{"version"}, []string{"version"}); err != nil {
+		return err
+	}
+	all := []string{"version", "tag", "arch", "arch_name"}
+	for system, asset := range u.Asset {
+		if system != "linux" && system != "windows" {
+			return fmt.Errorf("upstream.asset: unknown operating system %q", system)
+		}
+		if err := checkTemplate("upstream.asset."+system, asset, all, nil); err != nil {
+			return err
+		}
+	}
+	for _, system := range systems {
+		if u.Asset[system] == "" {
+			return fmt.Errorf("upstream.asset.%s is required by release.formats", system)
+		}
+		for arch, a := range d.Architectures {
+			if !nameRE.MatchString(a.Upstream[system]) {
+				return fmt.Errorf("architectures.%s.upstream.%s: missing or invalid", arch, system)
+			}
+		}
+	}
+	if len(u.Verify) == 0 {
+		return errors.New("upstream.verify: at least one verification is required")
+	}
+	for _, v := range u.Verify {
+		switch {
+		case v.Type == "github-digest" && v.Asset == "":
+		case v.Type == "checksums-file":
+			if err := checkTemplate("upstream.verify.asset", v.Asset, all, nil); err != nil {
+				return err
+			}
+		default:
+			return fmt.Errorf("upstream.verify: invalid verification %q", v.Type)
+		}
+	}
+	return nil
+}
+
+func (d *Descriptor) checkPackage() error {
+	if d.PackageNode.Kind != yaml.MappingNode {
+		return errors.New("package is required")
+	}
+	// checked on the raw tree: nFPM expands the environment while parsing
+	if err := checkNode(&d.PackageNode, "package", false); err != nil {
+		return err
+	}
+	b, err := yaml.Marshal(&d.PackageNode)
+	if err != nil {
+		return fmt.Errorf("package: %w", err)
+	}
+	c, err := nfpm.ParseWithEnvMapping(bytes.NewReader(b), func(string) string { return "" })
+	if err != nil {
+		return fmt.Errorf("package: %w", err)
+	}
+	if !pkgRE.MatchString(c.Name) {
+		return fmt.Errorf("package.name: invalid value %q", c.Name)
+	}
+	d.Package = &c
+	contents := slices.Clone(c.Contents)
+	for format, o := range c.Overrides {
+		if !slices.Contains([]string{"deb", "rpm", "apk", "msi"}, format) {
+			return fmt.Errorf("package.overrides: unsupported override %q", format)
+		}
+		contents = append(contents, o.Contents...)
+	}
+	for _, f := range contents {
+		if f.Type == "dir" || f.Type == "ghost" || f.Type == "symlink" {
+			continue // nothing is read from src
+		}
+		// shortcut: lexical check only; the build must also resolve symlinks (T5).
+		// braces and classes could glob their way out of a lexically local path
+		src := strings.TrimPrefix(f.Source, UpstreamPrefix)
+		if !filepath.IsLocal(src) || strings.ContainsAny(src, `{}[]\`) {
+			return fmt.Errorf("package.contents: src %q must be a relative path inside the repository or the download", f.Source)
+		}
+	}
+	if !slices.Contains(d.Release.Formats, "msi") {
+		return nil
+	}
+	msi := c.Overrides["msi"]
+	if c.Scripts != (nfpm.Scripts{}) || (msi != nil && msi.Scripts != (nfpm.Scripts{})) {
+		return errors.New("package: MSI scripts are not supported; put scripts under overrides.deb, rpm or apk")
+	}
+	if msi == nil || len(msi.Contents) == 0 {
+		return errors.New("package.overrides.msi.contents is required for msi")
+	}
+	if !guidRE.MatchString(c.MSI.UpgradeCode) {
+		return errors.New("package.msi.upgrade_code must be a braced uppercase GUID")
+	}
+	return nil
+}
+
+// checkNode rejects what only the tool may set and what would read the runner's
+// environment or files outside the repository.
+func checkNode(n *yaml.Node, path string, isFile bool) error {
+	switch n.Kind {
+	case yaml.AliasNode: // would move a value past the checks of its new place
+		return fmt.Errorf("%s: YAML alias is not allowed", path)
+	case yaml.ScalarNode:
+		switch n.ShortTag() { // others, e.g. !!binary, decode to something else
+		case "!!str", "!!int", "!!float", "!!bool", "!!timestamp":
+		case "!!null": // nFPM 2.49.0 panics on empty entries
+			return fmt.Errorf("%s: empty value is not allowed", path)
+		case "!!merge":
+			return fmt.Errorf("%s: YAML merge key is not allowed", path)
+		default:
+			return fmt.Errorf("%s: YAML tag %s is not allowed", path, n.ShortTag())
+		}
+		if strings.Contains(n.Value, "$") {
+			return fmt.Errorf("%s: \"$\" is not allowed (no environment expansion)", path)
+		}
+		if isFile && (!filepath.IsLocal(n.Value) || strings.HasPrefix(n.Value, UpstreamPrefix)) {
+			return fmt.Errorf("%s: script and changelog files must be inside the repository, not %q", path, n.Value)
+		}
+	case yaml.MappingNode:
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			if err := checkNode(n.Content[i], path, false); err != nil {
+				return err
+			}
+			key := n.Content[i].Value
+			switch key {
+			case "signature", "arch", "expand":
+				return fmt.Errorf("%s.%s is set by autopackager or not allowed", path, key)
+			case "version", "release", "platform", "prerelease", "version_metadata":
+				if path == "package" || path == "package.msi" {
+					return fmt.Errorf("%s.%s is set by autopackager", path, key)
+				}
+			case "archlinux", "ipk", "msix", "srpm":
+				if path == "package" {
+					return fmt.Errorf("%s.%s: unsupported format", path, key)
+				}
+			}
+			file := isFile || key == "scripts" || key == "changelog"
+			if err := checkNode(n.Content[i+1], path+"."+key, file); err != nil {
+				return err
+			}
+		}
+	default:
+		for _, c := range n.Content {
+			if err := checkNode(c, path, isFile); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}

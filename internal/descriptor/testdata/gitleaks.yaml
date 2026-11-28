@@ -1,0 +1,51 @@
+apiVersion: autopackager/v1
+
+upstream:
+  type: github
+  repo: gitleaks/gitleaks
+  tag: "v{version}"
+  asset:
+    linux: "gitleaks_{version}_linux_{arch}.tar.gz"
+    windows: "gitleaks_{version}_windows_{arch}.zip"
+  minAge: 24h
+  verify:
+    - type: checksums-file
+      asset: "gitleaks_{version}_checksums.txt"
+    - type: github-digest
+
+architectures:
+  amd64: { upstream: { linux: x64, windows: x64 }, name: x86-64 }
+  arm64: { upstream: { linux: arm64, windows: arm64 }, name: arm64 }
+
+release:
+  tag: "v{version}"
+  asset: "gitleaks-{arch_name}-{version}"
+  formats: [deb, rpm, apk, msi]
+
+package:
+  name: gitleaks
+  epoch: "1"
+  maintainer: "Andrea Funtò <dihedron.dev@gmail.com>"
+  description: Detect secrets in git repositories, files and streams.
+  vendor: gitleaks
+  homepage: https://github.com/gitleaks/gitleaks
+  license: MIT
+  contents:
+    - src: upstream:gitleaks
+      dst: /usr/bin/gitleaks
+      file_info: { mode: 0755 }
+    - src: upstream:LICENSE
+      dst: /usr/share/doc/gitleaks/LICENSE
+  msi:
+    upgrade_code: "{6F1C2B7A-3D54-4E8B-9A10-2C7D5E9F4B31}"
+  overrides:
+    msi:
+      contents:
+        - src: upstream:gitleaks.exe
+          dst: /gitleaks.exe
+        - src: upstream:LICENSE
+          dst: /LICENSE
+
+test:
+  command: [gitleaks, version]
+  expect: "{version}"

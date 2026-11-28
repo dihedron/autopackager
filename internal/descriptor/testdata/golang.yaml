@@ -1,0 +1,33 @@
+apiVersion: autopackager/v1
+
+upstream:
+  type: golang
+
+architectures:
+  amd64: { name: x86-64 }
+  arm64: { name: arm64 }
+
+release:
+  tag: "go{version}"
+  asset: "google-golang-{arch_name}-{version}"
+  formats: [deb, rpm, apk]
+
+package:
+  name: google-golang
+  epoch: "1"
+  maintainer: "Andrea Funtò <dihedron.dev@gmail.com>"
+  description: The Go programming language.
+  vendor: Google Inc.
+  homepage: https://go.dev
+  license: https://go.dev/LICENSE
+  contents:
+    - src: upstream:go/
+      dst: /opt/go/
+      type: tree
+    - src: etc/google-golang.sh
+      dst: /etc/profile.d/google-golang.sh
+      file_info: { mode: 0644 }
+
+test:
+  command: [/opt/go/bin/go, version]
+  expect: "go{version}"

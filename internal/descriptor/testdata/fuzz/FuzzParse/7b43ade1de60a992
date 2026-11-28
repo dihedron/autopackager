@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("apiVersion: autopackager/v1\nupstream:\n type: golang\narchitectures:\n  arm64: {name: 0}\nrelease:\n  tag: \"{version}\"\n  asset: \"0{arch_name}{version}\"\n  formats: [apk]\npackage: \n  contents:\n  -")

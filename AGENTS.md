@@ -39,7 +39,7 @@
 * `.github/workflows/` and `action.yml` - The reusable workflow and the composite action that packaging repositories use.
 
 ## Project Notes
-* **Consumers:** packaging repositories (`fpm-golang`, `fpm-gitleaks`, ...) hold only a descriptor `autopackage.yaml`, a workflow, public keys and extra files; all logic lives here. A change here reaches every one of them (SPEC-001, T8).
+* **Consumers:** packaging repositories (`autopackager-golang`, `autopackager-gitleaks`, ...) hold only a descriptor `autopackage.yaml`, a workflow, public keys and extra files; all logic lives here. A change here reaches every one of them (SPEC-001, T8).
 * **Untrusted input:** upstream feeds, versions, asset names and archives are hostile until validated (SPEC-001 §7).
 * **Forks:** nFPM and go-msi are used as forks until the MSI `Environment` table support is released upstream (SPEC-001 §9).
 

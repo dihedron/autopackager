@@ -8,11 +8,11 @@ Status: APPROVED (2026-11-28), including the key management commands of §6.1. S
 One tool, shared by many repositories, that detects a new upstream release of an open
 source utility and publishes it as signed DEB, RPM and APK packages and unsigned MSI
 packages. Each
-packaged product lives in its own repository (`fpm-golang`, `fpm-gitleaks`, ...) which
+packaged product lives in its own repository (`autopackager-golang`, `autopackager-gitleaks`, ...) which
 holds a descriptor `autopackage.yaml`, a short workflow, the public signing keys and any
 extra files to ship. It holds no Go code and no build logic.
 
-It generalises the pipeline of fpm-golang (its SPEC-001): plan, verify, package, smoke
+It generalises the pipeline of autopackager-golang (its SPEC-001): plan, verify, package, smoke
 test, draft release, publish.
 
 Non-goals: apt/yum/apk repositories, building from source (e.g. ZLS), pre-releases,
@@ -54,7 +54,7 @@ is configured. This replaces the per-project Makefiles.
 brings in), `github.com/goreleaser/nfpm/v2` **as a library**, so its version is pinned and
 checksummed by `go.sum`; v2.49.0 is the minimum (older ones emit broken apks and have no
 MSI support). nFPM and `go.digitalxero.dev/go-msi` are replaced by forks (§9).
-GitHub releases are read and written through `gh`, as fpm-golang does.
+GitHub releases are read and written through `gh`, as autopackager-golang does.
 
 ## 3. The descriptor
 
@@ -68,7 +68,9 @@ upstream:
   type: github                      # github | golang
   repo: gitleaks/gitleaks
   tag: "v{version}"                 # how upstream tags map to versions
-  asset: "gitleaks_{version}_linux_{arch}.tar.gz"
+  asset:                            # by operating system
+    linux: "gitleaks_{version}_linux_{arch}.tar.gz"
+    windows: "gitleaks_{version}_windows_{arch}.zip"
   minAge: 24h                       # ignore releases younger than this
   verify:
     - type: checksums-file
@@ -76,8 +78,8 @@ upstream:
     - type: github-digest
 
 architectures:                      # package arch -> names
-  amd64: { upstream: x64,   name: x86-64 }
-  arm64: { upstream: arm64, name: arm64 }
+  amd64: { upstream: { linux: x64,   windows: x64 },   name: x86-64 }
+  arm64: { upstream: { linux: arm64, windows: arm64 }, name: arm64 }
 
 release:
   tag: "v{version}"
@@ -106,16 +108,21 @@ test:                               # run in a clean container after installatio
 
 Other `src` values are paths inside the packaging repository.
 
-MSI packages are built from the upstream Windows archive, so `upstream.asset` and the
-`upstream` architecture names can be set per operating system, and `package.overrides.msi`
-lists the Windows contents. The exact YAML is fixed during implementation.
+MSI packages are built from the upstream Windows archive. `package.overrides.msi.contents`
+lists the Windows files and `package.msi.upgrade_code` is required.
+
+Inside `package`, the loader rejects what only the tool sets (version, release, arch,
+signatures), `$`, YAML aliases, merge keys, custom tags, empty values, `src`, script or
+changelog paths that leave their root, and glob braces or classes in `src`.
+
+Further needs found in the existing packaging repositories are in `use-cases.md`.
 
 ## 4. Upstream sources and verification
 
 | Source | Discovery | Verification available |
 |---|---|---|
 | `github` | latest non-draft, non-prerelease release of `repo` | `checksums-file`, `github-digest` |
-| `golang` | highest stable version of `https://go.dev/dl/?mode=json` | feed sha256 and the `golang.org/toolchain` module cross-check (moved from fpm-golang unchanged) |
+| `golang` | highest stable version of `https://go.dev/dl/?mode=json` | feed sha256 and the `golang.org/toolchain` module cross-check (moved from autopackager-golang unchanged) |
 
 At least one verification is mandatory and all listed ones must pass. For gitleaks 8.30.1
 both the checksums file and the GitHub digest come from the same origin as the archive, so
@@ -135,7 +142,7 @@ downloaded file. Descriptors cannot run commands to discover or verify anything.
   is rejected. Projects with other schemes are out of scope for v1.
 - A version is done iff a published release with the expanded `release.tag` (or a revision
   of it) exists. A leftover draft is replaced. Published releases are never modified.
-- Packaging revisions (`-2`, rpm `Release: 2`) are manual only, as in fpm-golang.
+- Packaging revisions (`-2`, rpm `Release: 2`) are manual only, as in autopackager-golang.
 - Only the latest version is packaged.
 - Each release carries the packages, `SHA256SUMS`, `SHA256SUMS.asc`, the public keys and a
   build provenance attestation.
@@ -143,7 +150,7 @@ downloaded file. Descriptors cannot run commands to discover or verify anything.
 ## 6. Workflow and consumer repository
 
 ```yaml
-# fpm-gitleaks/.github/workflows/package.yml
+# autopackager-gitleaks/.github/workflows/package.yml
 name: package
 on:
   schedule: [{ cron: "23 */6 * * *" }]
@@ -171,7 +178,7 @@ secrets `GPG_PRIVATE_KEY`, `GPG_PASSPHRASE`, `APK_PRIVATE_KEY` live in the consu
 `keys/<package name>.gpg.pub` and `keys/<package name>.rsa.pub`; the latter is also the apk
 key name.
 
-Spike results (2026-11-28, run 46125970180 of fpm-gitleaks):
+Spike results (2026-11-28, run 46125970180 of autopackager-gitleaks):
 
 - The called job, declaring `environment: release`, receives the caller environment secret
   only when the caller uses `secrets: inherit`; without it the secret is empty. `inherit`
@@ -276,9 +283,9 @@ MSI is part of the first delivery.
 
 ### 9.1 Delivery
 
-1. CLI, both source types, all four formats, workflow, action; `fpm-gitleaks` as the first
+1. CLI, both source types, all four formats, workflow, action; `autopackager-gitleaks` as the first
    consumer.
-2. Migrate `fpm-golang`: delete its Go code and Makefile logic, add the descriptor. Asset
+2. Migrate `autopackager-golang`: delete its Go code and Makefile logic, add the descriptor. Asset
    names, public key file names and `go{version}` tags stay.
 3. Further source types, one per product that needs it.
 
