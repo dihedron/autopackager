@@ -1,6 +1,7 @@
 package source
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -30,9 +31,12 @@ func NewGitHub(d *descriptor.Descriptor) *GitHub {
 }
 
 func ghAPI(ctx context.Context, path string) ([]byte, error) {
-	out, err := exec.CommandContext(ctx, "gh", "api", path).Output()
+	var stderr bytes.Buffer
+	cmd := exec.CommandContext(ctx, "gh", "api", path)
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
 	if err != nil {
-		return nil, fmt.Errorf("gh api %s: %w", path, err)
+		return nil, fmt.Errorf("gh api %s: %w: %s", path, err, strings.TrimSpace(stderr.String()))
 	}
 	return out, nil
 }

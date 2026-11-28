@@ -413,3 +413,15 @@ func TestGolang(t *testing.T) {
 		t.Error("unexpected file name accepted")
 	}
 }
+
+// the message of gh explains a failure; its exit status does not
+func TestGHAPIReportsStderr(t *testing.T) {
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte("#!/bin/sh\necho 'set GH_TOKEN' >&2\nexit 4\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	if _, err := ghAPI(t.Context(), "repos/o/r"); err == nil || !strings.Contains(err.Error(), "set GH_TOKEN") {
+		t.Errorf("error %v", err)
+	}
+}

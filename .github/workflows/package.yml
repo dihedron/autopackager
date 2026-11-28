@@ -98,6 +98,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
   build:
+    name: build (${{ matrix.arch }})
     needs: plan
     if: needs.plan.outputs.has_work == 'true'
     runs-on: ubuntu-latest
@@ -119,6 +120,7 @@ jobs:
       - *build_cli
       - name: Download, verify, package and sign
         env:
+          GH_TOKEN: ${{ github.token }} # the github source reads releases through gh
           VERSION: ${{ fromJSON(needs.plan.outputs.plan).version }}
           REVISION: ${{ fromJSON(needs.plan.outputs.plan).revision }}
           ARCH: ${{ matrix.arch }}
@@ -155,6 +157,7 @@ jobs:
 
   # installs the packages, hence runs upstream binaries: no environment, no secrets
   test:
+    name: test (${{ matrix.os }}, ${{ matrix.arch }})
     needs: [plan, build]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
