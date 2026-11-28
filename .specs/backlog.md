@@ -22,3 +22,13 @@ To decide: where the image is published and how it is signed and pinned; how rel
 protected variables for the signing keys and build provenance map to GitLab; which parts
 that call `gh` need a GitLab equivalent (release listing and publishing, `key upload`).
 SPEC-001 lists non-GitHub CI as a non-goal until then.
+
+## Templates for repository files (from SPEC-001)
+
+Files that a packaging repository adds to the downloaded ones stay in that repository.
+Let them be templates filled with values of the release being built, e.g. `{{ .Version }}`
+becoming `1.27.4`.
+
+To decide: how a content entry is marked as a template (unmarked files stay byte for byte,
+since many legitimately contain `{{`); which values are exposed; how to keep the result
+free of anything from upstream beyond the validated version (SPEC-001 T3, T5).
