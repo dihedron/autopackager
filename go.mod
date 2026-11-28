@@ -6,6 +6,7 @@ require (
 	github.com/ProtonMail/go-crypto v1.5.2
 	github.com/goreleaser/nfpm/v2 v2.49.0
 	github.com/jessevdk/go-flags v1.6.1
+	github.com/xi2/xz v0.0.0-20171230120015-48954b6210f8
 	go.digitalxero.dev/go-msi v0.5.5
 	go.yaml.in/yaml/v3 v3.0.6
 )

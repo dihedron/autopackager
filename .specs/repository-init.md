@@ -24,7 +24,7 @@ autopackager repository init [--interactive] [--upstream OWNER/NAME|golang]
     `golang` for the name `golang`; `--upstream` overrides;
   - maintainer: git `user.name` and `user.email`;
   - from `gh`: description, license, homepage, vendor; from the latest release: tag
-    pattern, Linux `tar.gz` and Windows `zip` asset patterns for `amd64` and `arm64`,
+    pattern, Linux `tar.gz` or `tar.xz` and Windows `zip` asset patterns for `amd64` and `arm64`,
     checksums file, GitHub digest; `msi` only when Windows assets exist; a new random
     MSI upgrade code;
   - from the downloaded, verified `amd64` archives (existing source and `archive.Extract`):

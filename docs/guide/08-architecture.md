@@ -8,7 +8,7 @@
 | `internal/descriptor` | Loads and validates `autopackage.yaml` |
 | `internal/version` | Parses and compares versions |
 | `internal/source` | Finds releases, downloads and verifies files |
-| `internal/archive` | Safe extraction of `tar.gz` and `zip` |
+| `internal/archive` | Safe extraction of `tar.gz`, `tar.xz` (dictionary up to 128 MiB) and `zip` |
 | `internal/packaging` | Builds one package with nFPM |
 | `internal/build` | Fetches, extracts and packages one architecture |
 | `internal/release` | Plans and publishes GitHub releases |

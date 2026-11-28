@@ -429,6 +429,16 @@ func TestPickAssets(t *testing.T) {
 	if got.template != "tool-{version}-{arch}-unknown-linux-musl.tar.gz" || got.arch["amd64"] != "x86_64" || got.arch["arm64"] != "aarch64" {
 		t.Error(got)
 	}
+	// xz is accepted, gzip preferred when both are published
+	if got := pickAssets([]string{"a-1.0-linux-amd64.tar.xz"}, "1.0", "linux"); got.template != "a-{version}-linux-{arch}.tar.xz" {
+		t.Error(got)
+	}
+	if got := pickAssets([]string{"a-1.0-linux-amd64.tar.xz", "a-1.0-linux-amd64.tar.gz"}, "1.0", "linux"); got.template != "a-{version}-linux-{arch}.tar.gz" {
+		t.Error(got)
+	}
+	if got := pickAssets([]string{"a-1.0-linux-amd64.tar.gz", "a-1.0-linux-amd64.tar.xz", "a-1.0-linux-arm64.tar.xz"}, "1.0", "linux"); got.template != "a-{version}-linux-{arch}.tar.xz" {
+		t.Error("coverage first:", got)
+	}
 	// two equally good names: ambiguous
 	if got := pickAssets([]string{"a-1.0-linux-amd64-aaa.tar.gz", "a-1.0-linux-amd64-bbb.tar.gz"}, "1.0", "linux"); got.template != "" {
 		t.Error(got)

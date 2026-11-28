@@ -379,13 +379,13 @@ func (r *run) collect(ctx context.Context) (values, error) {
 		}
 		pattern := pattern_([]string{"version", "tag", "arch", "arch_name"}, nil)
 		if r.In != nil && len(names) > 0 {
-			fmt.Fprintf(r.Out, "\nAssets of %s (Linux must be .tar.gz or .tgz, Windows .zip; write the version\nas {version} and the architecture as {arch}):\n", clean(latest.Tag))
+			fmt.Fprintf(r.Out, "\nAssets of %s (Linux must be .tar.gz or .tar.xz, Windows .zip; write the version\nas {version} and the architecture as {arch}):\n", clean(latest.Tag))
 			for _, n := range names {
 				fmt.Fprintln(r.Out, "  "+clean(n))
 			}
 		}
 		linux, windows := pickAssets(names, release, "linux"), pickAssets(names, release, "windows")
-		v.LinuxAsset = ask("Linux asset pattern (.tar.gz)", linux.template, "<linux asset>", pattern)
+		v.LinuxAsset = ask("Linux asset pattern (.tar.gz or .tar.xz)", linux.template, "<linux asset>", pattern)
 		guess := windows.template
 		if guess == "" {
 			guess = none

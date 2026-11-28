@@ -13,19 +13,27 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/xi2/xz"
 )
 
-const maxEntries = 200_000
+const (
+	maxEntries = 200_000
+	// twice the dictionary of "xz -9"
+	maxDictionary = 128 << 20
+)
 
 var maxBytes int64 = 8 << 30 // total unpacked size
 
-// Extract unpacks a .tar.gz, .tgz or .zip into the new directory dir. It accepts
+// Extract unpacks a .tar.gz, .tgz, .tar.xz, .txz or .zip into the new directory dir. It accepts
 // only directories, plain files and symbolic links resolving inside dir.
 func Extract(archive, dir string) error {
 	var walk func(string, visit) error
 	switch {
 	case strings.HasSuffix(archive, ".tar.gz"), strings.HasSuffix(archive, ".tgz"):
 		walk = walkTarGz
+	case strings.HasSuffix(archive, ".tar.xz"), strings.HasSuffix(archive, ".txz"):
+		walk = walkTarXz
 	case strings.HasSuffix(archive, ".zip"):
 		walk = walkZip
 	default:
@@ -97,16 +105,25 @@ func Extract(archive, dir string) error {
 type visit func(name string, mode fs.FileMode, link string, content io.Reader) error
 
 func walkTarGz(archive string, fn visit) error {
+	return walkTar(archive, func(r io.Reader) (io.Reader, error) { return gzip.NewReader(r) }, fn)
+}
+
+func walkTarXz(archive string, fn visit) error {
+	// the decoder refuses a dictionary larger than maxDictionary
+	return walkTar(archive, func(r io.Reader) (io.Reader, error) { return xz.NewReader(r, maxDictionary) }, fn)
+}
+
+func walkTar(archive string, decompress func(io.Reader) (io.Reader, error), fn visit) error {
 	f, err := os.Open(archive)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	gz, err := gzip.NewReader(f)
+	stream, err := decompress(f)
 	if err != nil {
 		return err
 	}
-	tr := tar.NewReader(gz)
+	tr := tar.NewReader(stream)
 	for {
 		h, err := tr.Next()
 		if errors.Is(err, io.EOF) {

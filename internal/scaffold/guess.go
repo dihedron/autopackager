@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 	"unicode"
 )
@@ -21,7 +20,7 @@ var (
 		name *regexp.Regexp
 		ext  []string
 	}{
-		"linux":   {regexp.MustCompile(`(?i)(?:^|[^a-z0-9])linux`), []string{".tar.gz", ".tgz"}},
+		"linux":   {regexp.MustCompile(`(?i)(?:^|[^a-z0-9])linux`), []string{".tar.gz", ".tgz", ".tar.xz", ".txz"}},
 		"windows": {regexp.MustCompile(`(?i)(?:^|[^a-z0-9])(windows|win64|win)(?:[^a-z0-9]|$)`), []string{".zip"}},
 	}
 	versionInTag = regexp.MustCompile(`[0-9]+(\.[0-9]+){0,3}`)
@@ -35,13 +34,23 @@ type assets struct {
 	arch     map[string]string
 }
 
-// pickAssets finds the pattern covering the most architectures, then the shortest. Two
-// equally good patterns are ambiguous and give none.
+// pickAssets finds the pattern covering the most architectures; between archive types
+// the one listed first wins. Within a type the shortest pattern wins, and two equally
+// good ones are ambiguous and give none.
 func pickAssets(names []string, release, system string) assets {
+	var best assets
+	for _, ext := range systems[system].ext {
+		if found := pickExtension(names, release, system, ext); len(found.arch) > len(best.arch) {
+			best = found
+		}
+	}
+	return best
+}
+
+func pickExtension(names []string, release, system, ext string) assets {
 	found := map[string]map[string]string{} // template -> architecture -> spelling
 	for _, name := range names {
-		s := systems[system]
-		if !s.name.MatchString(name) || !slices.ContainsFunc(s.ext, func(e string) bool { return strings.HasSuffix(name, e) }) {
+		if !systems[system].name.MatchString(name) || !strings.HasSuffix(name, ext) {
 			continue
 		}
 		for arch, re := range spellings {

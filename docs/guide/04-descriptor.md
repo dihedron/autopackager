@@ -18,7 +18,7 @@ and `{arch_name}` (yours). There is no template language.
 | `upstream.type` | `github` or `golang`. `golang` takes none of the keys below except `minAge` |
 | `upstream.repo` | `owner/name` of the project on GitHub |
 | `upstream.tag` | How tags map to versions, e.g. `v{version}` |
-| `upstream.asset` | The file to download, per operating system: `linux`, `windows` |
+| `upstream.asset` | The file to download, per operating system: `linux`, `windows`; a `.tar.gz`, `.tar.xz` or `.zip` archive |
 | `upstream.minAge` | Ignore releases younger than this; default `24h` for `github`, `0` for `golang` |
 | `upstream.verify` | Checks every download must pass; at least one |
 | `upstream.verify.type` | `checksums-file` or `github-digest` |
