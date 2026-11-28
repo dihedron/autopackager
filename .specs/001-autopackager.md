@@ -1,7 +1,7 @@
 # SPEC-001: autopackager, descriptor-driven repackaging of upstream releases
 
 Status: APPROVED (2026-11-28), including the key management commands of §6.1. Spikes
-(§6) come before implementation.
+(§6) done.
 
 ## 1. Goal
 
@@ -171,9 +171,14 @@ secrets `GPG_PRIVATE_KEY`, `GPG_PASSPHRASE`, `APK_PRIVATE_KEY` live in the consu
 `keys/<package name>.gpg.pub` and `keys/<package name>.rsa.pub`; the latter is also the apk
 key name.
 
-To verify with a spike before implementation: environment secrets inside a reusable
-workflow, and how the workflow obtains autopackager's source at the same commit it was
-called with.
+Spike results (2026-11-28, run 46125970180 of fpm-gitleaks):
+
+- The called job, declaring `environment: release`, receives the caller environment secret
+  only when the caller uses `secrets: inherit`; without it the secret is empty. `inherit`
+  also exposes every other secret of the caller to the called workflow (covered by T8).
+- `job.workflow_repository` and `job.workflow_sha` identify autopackager at the called
+  commit, and checking them out works. `github.workflow_sha` is the caller commit: do not
+  use it.
 
 ### 6.1 Repository setup and signing keys
 

@@ -33,17 +33,15 @@
 ## Project Structure Overview
 * `cmd/` - Application entrypoints and main binaries; for details on how the application command lines are structured, see the paragraph on command line arguments
 * `internal/` - Private application and library code.
-* `pkg/` - Public library code (e.g. the build metadata injected at link time, `pkg/metadata`, the storage plugin API, and `pkg/semver`, the version ranges of the plugin manifests).
-* `.specs/` - Feature design documents and architectural specifications; start from `veho_specification.md`, and see `veho-backlog.md` for the work agreed for later.
-* `test/` - Test tooling: the lab (`test/lab`), its Go helpers (`test/labtest`), the DevStack lab of the OpenStack drivers (`test/devstack`), CI's database for the integration tests (`test/ci/postgres.sh`) and the DBOS regression suite (`test/dbos`, AC-21).
-* `docs/` - The Setup, Operator's and Architecture and Design guides, in Markdown (rule 12).
-* `packaging/` - Post-install script, service unit and the public packaging key.
-* `*.mk` - The build: `go.mk`, `help.mk` and `release.mk` are identical in ligo and netcheck (keep them in sync with those copies); `Makefile` and `custom.mk` hold this project's settings and targets. Run `make help`.
+* `pkg/` - Public library code (e.g. the build metadata injected at link time, `pkg/metadata`).
+* `.specs/` - Feature design documents and architectural specifications; start from `001-autopackager.md`, and see `backlog.md` for the work agreed for later.
+* `docs/` - The PDF guide, in Markdown (rule 12).
+* `.github/workflows/` and `action.yml` - The reusable workflow and the composite action that packaging repositories use.
 
 ## Project Notes
-* **Durable engine:** DBOS Transact for Go, pinned at v1.9.0, open-source features only (no Conductor, `AutoUpgrade`, `Sharding` or `SuspendMode`: they need a key). Every behaviour the design relies on is an `EXT-nn` assumption in `.specs/veho-dbos-spike.md`; recheck them with the regression suite on every DBOS version bump (`test/lab/lab.sh test ./test/dbos`).
-* **State store:** one PostgreSQL cluster across three regions with a synchronous quorum standby; application tables live in the DBOS system database so that a job and its workflow commit in one transaction (INV-1). Connect to PostgreSQL directly, not through a transaction-mode pooler.
-* **Idempotency:** every step that touches a storage system must be idempotent per `(transfer, part)`, because a paused executor can still finish its in-flight step after another one has taken over (INV-3).
+* **Consumers:** packaging repositories (`fpm-golang`, `fpm-gitleaks`, ...) hold only a descriptor `autopackage.yaml`, a workflow, public keys and extra files; all logic lives here. A change here reaches every one of them (SPEC-001, T8).
+* **Untrusted input:** upstream feeds, versions, asset names and archives are hostile until validated (SPEC-001 §7).
+* **Forks:** nFPM and go-msi are used as forks until the MSI `Environment` table support is released upstream (SPEC-001 §9).
 
 ## Command line
 Each application supports command line switches.
