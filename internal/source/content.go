@@ -13,14 +13,19 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
+// unverified are the folders of a Go archive that its module leaves out; Go compiles
+// nothing in them (SPEC-005).
+var unverified = []string{"api", "doc", "misc", "test"}
+
 // verifyContent cross-checks a Go archive (.tar.gz or .zip) against the module
 // directory vouched for by the checksum database. Every module file must be
-// byte-identical in the archive (the module stores go.mod as _go.mod), bin/ and
-// pkg/ must hold nothing else, and the archive may only hold plain files and
-// directories, each once, below go/.
+// byte-identical in the archive (the module stores go.mod as _go.mod), only the
+// folders of unverified may hold further files, and the archive may only hold plain
+// files and directories, each once, below go/.
 func verifyContent(archive, moduleDir string) error {
 	want, err := hashTree(moduleDir)
 	if err != nil {
@@ -48,7 +53,7 @@ func verifyContent(archive, moduleDir string) error {
 		seen[rel] = true
 		expected, inModule := want[rel]
 		if !inModule {
-			if strings.HasPrefix(rel, "bin/") || strings.HasPrefix(rel, "pkg/") {
+			if top, _, nested := strings.Cut(rel, "/"); !nested || !slices.Contains(unverified, top) {
 				return fmt.Errorf("%s is in the archive but not in the verified module", rel)
 			}
 			return nil

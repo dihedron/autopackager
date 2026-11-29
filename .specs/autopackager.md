@@ -133,7 +133,7 @@ Further needs found in the existing packaging repositories are in `use-cases.md`
 | Source | Discovery | Verification available |
 |---|---|---|
 | `github` | highest non-draft, non-prerelease release of `repo`, or the one tagged for a given version | `checksums-file`, `github-digest` |
-| `golang` | highest stable version of `https://go.dev/dl/?mode=json`; a given version from `&include=all` (module cross-check needs Go 1.21 or later) | feed sha256 and the `golang.org/toolchain` module cross-check (moved from autopackager-golang unchanged) |
+| `golang` | highest stable version of `https://go.dev/dl/?mode=json`; a given version from `&include=all` (module cross-check needs Go 1.21 or later) | feed sha256 and the `golang.org/toolchain` module cross-check; files outside the module only under `api/`, `doc/`, `misc/` and `test/` (`audit-fixes.md`) |
 | `web` | version numbers found on an index page of any HTTPS server (`web-source.md`) | `signature` (OpenPGP, key in the repository), `checksums-file` (SHA-256 or SHA-512) |
 
 At least one verification is mandatory and all listed ones must pass. For gitleaks 8.30.1

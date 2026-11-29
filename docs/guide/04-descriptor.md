@@ -26,7 +26,9 @@ template language.
 | `upstream.verify.asset` | `github`: name of the checksums file |
 
 The `golang` source checks the feed's SHA-256 and compares the archive with the
-`golang.org/toolchain` module vouched for by the Go checksum database.
+`golang.org/toolchain` module vouched for by the Go checksum database. Every module file
+must be identical in the archive. The archive may hold further files only under `api/`,
+`doc/`, `misc/` and `test/`, which stay unverified.
 
 ## The `web` source
 
