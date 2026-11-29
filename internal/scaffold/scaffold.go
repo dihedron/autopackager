@@ -15,6 +15,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"net/http"
 	"net/mail"
 	"os"
 	"path/filepath"
@@ -56,10 +57,11 @@ type Options struct {
 	// PinVersion is the release of Pin, written as a comment.
 	PinVersion string
 	Replace    bool
+	Client     *http.Client // reads web upstreams; nil means the default one
 
 	GitName, GitEmail string
 	GH                func(ctx context.Context, args ...string) ([]byte, error)
-	Source            func(*descriptor.Descriptor) source.Source
+	Source            func(d *descriptor.Descriptor, dir string) source.Source
 
 	In       io.Reader // nil: not interactive
 	Out      io.Writer
@@ -83,6 +85,9 @@ type values struct {
 	Repo, Tag                       string
 	LinuxAsset, WindowsAsset        string
 	Checksums                       string
+	Web                             bool
+	Index, Series, Folder, Pattern  string
+	Signature, SumsSignature, Key   string
 	Architectures                   []architecture
 	ReleaseTag, ReleaseAsset        string
 	Formats                         []string
@@ -153,7 +158,8 @@ func pattern_(allowed, required []string) func(string) bool {
 	return func(s string) bool { return descriptor.ValidTemplate(s, allowed, required) }
 }
 
-// ParseUpstream reads TYPE[:SPEC] and returns "golang" or the GitHub "owner/name".
+// ParseUpstream reads TYPE[:SPEC] and returns "golang", the GitHub "owner/name" or
+// the address of the web page.
 func ParseUpstream(s string) (string, error) {
 	kind, spec, found := strings.Cut(s, ":")
 	switch {
@@ -161,10 +167,12 @@ func ParseUpstream(s string) (string, error) {
 		return s, nil
 	case kind == "github" && descriptor.ValidRepo(spec):
 		return spec, nil
-	case found && (kind == "gitlab" || kind == "web"):
+	case kind == "web" && descriptor.ValidURL(spec):
+		return spec, nil
+	case found && kind == "gitlab":
 		return "", fmt.Errorf("upstream %q: %s is not supported yet", s, kind)
 	}
-	return "", fmt.Errorf("upstream %q: expected github:OWNER/NAME or golang", s)
+	return "", fmt.Errorf("upstream %q: expected github:OWNER/NAME, golang or web:https://...", s)
 }
 
 // Run generates the files of a packaging repository in o.Dir.
@@ -223,6 +231,11 @@ func Run(ctx context.Context, o Options) (Result, error) {
 			return result, err
 		}
 		result.Files = append(result.Files, name)
+	}
+	if v.Key != "" {
+		if _, err := os.Stat(filepath.Join(o.Dir, v.Key)); errors.Is(err, fs.ErrNotExist) {
+			fmt.Fprintf(o.Out, "\nSave the public key upstream signs with as %s, check its fingerprint and commit it.\n", v.Key)
+		}
 	}
 	if o.In != nil && o.WithKeys {
 		return result, r.keys(ctx, v)
@@ -316,12 +329,13 @@ func (r *run) collect(ctx context.Context) (values, error) {
 	if upstream == "" && descriptor.ValidPackageName(name) {
 		upstream = "github:" + name + "/" + name
 	}
-	upstream = ask("Upstream (github:OWNER/NAME or golang)", upstream, "<upstream repository>",
+	upstream = ask("Upstream (github:OWNER/NAME, golang or web:https://...)", upstream, "<upstream repository>",
 		func(s string) bool { _, err := ParseUpstream(s); return err == nil })
 	if repo, parseErr := ParseUpstream(upstream); parseErr == nil {
 		upstream = repo
 	}
 	v.Golang = upstream == "golang"
+	v.Web = strings.HasPrefix(upstream, "https://")
 	if v.Golang {
 		name = "google-golang"
 	}
@@ -340,9 +354,12 @@ func (r *run) collect(ctx context.Context) (values, error) {
 	}
 	var latest struct {
 		Tag    string `json:"tag_name"`
-		Assets []struct{ Name, Digest string }
+		Assets []asset
 	}
-	if !v.Golang {
+	switch {
+	case v.Web:
+		v.Index, repo.Homepage = upstream, upstream
+	case !v.Golang:
 		v.Repo = upstream
 		if descriptor.ValidRepo(upstream) {
 			fmt.Fprintf(r.Out, "reading github.com/%s\n", upstream)
@@ -356,7 +373,7 @@ func (r *run) collect(ctx context.Context) (values, error) {
 		if repo.License.ID == "NOASSERTION" {
 			repo.License.ID = ""
 		}
-	} else {
+	default:
 		repo.Description, repo.Homepage = "The Go programming language.", "https://go.dev"
 		repo.License.ID, repo.Owner.Login = "https://go.dev/LICENSE", "Google Inc."
 	}
@@ -381,36 +398,15 @@ func (r *run) collect(ctx context.Context) (values, error) {
 		v.TestCommand, v.Expect = []string{"/opt/go/bin/go", "version"}, "go{version}"
 	} else {
 		v.ReleaseTag, v.Expect = "v{version}", "{version}"
-		tag := ""
-		if release != "" {
-			tag = strings.Replace(latest.Tag, release, "{version}", 1)
-		}
-		v.Tag = ask("Upstream tag pattern", tag, "<upstream tag>", pattern_([]string{"version"}, []string{"version"}))
 	}
 	v.ReleaseAsset = v.Name + "-{arch_name}-{version}"
 	if !v.Golang {
-		var names []string
-		for _, a := range latest.Assets {
-			if release != "" {
-				names = append(names, a.Name)
-			}
+		var linux, windows assets
+		if v.Web {
+			release, linux, windows = r.web(ctx, ask, &v)
+		} else {
+			linux, windows = r.github(ask, &v, release, latest.Tag, latest.Assets)
 		}
-		pattern := pattern_([]string{"version", "tag", "arch", "arch_name"}, nil)
-		if r.In != nil && len(names) > 0 {
-			fmt.Fprintf(r.Out, "\nAssets of %s (Linux must be .tar.gz or .tar.xz, Windows .zip; write the version\nas {version} and the architecture as {arch}):\n", clean(latest.Tag))
-			for _, n := range names {
-				fmt.Fprintln(r.Out, "  "+clean(n))
-			}
-		}
-		linux, windows := pickAssets(names, release, "linux"), pickAssets(names, release, "windows")
-		v.LinuxAsset = ask("Linux asset pattern (.tar.gz or .tar.xz)", linux.template, "<linux asset>", pattern)
-		guess := windows.template
-		if guess == "" {
-			guess = none
-		}
-		v.WindowsAsset = ask(`Windows asset pattern (.zip), or "none" for no MSI`, guess, "<windows asset>",
-			func(s string) bool { return s == none || pattern(s) })
-		v.Windows = v.WindowsAsset != none
 		v.Formats = []string{"deb", "rpm", "apk"}
 		if v.Windows {
 			v.Formats = append(v.Formats, "msi")
@@ -427,24 +423,9 @@ func (r *run) collect(ctx context.Context) (values, error) {
 			entry.Name = ask("Name of "+a+" in your file names", archName(a), "", descriptor.ValidName)
 			v.Architectures = append(v.Architectures, entry)
 		}
-
-		checksums := ""
-		digest := false
-		for _, a := range latest.Assets {
-			if checksums == "" && checksumsRE.MatchString(a.Name) {
-				checksums = strings.ReplaceAll(a.Name, release, "{version}")
-			}
-			digest = digest || strings.HasPrefix(a.Digest, "sha256:")
+		if !v.Web {
+			r.githubChecksums(ask, &v, release, latest.Assets)
 		}
-		if checksums == "" && digest {
-			checksums = none
-		}
-		v.Checksums = ask(`Checksums file, or "none"`, checksums, "<checksums file>",
-			func(s string) bool { return (s == none && digest) || (s != none && pattern(s)) })
-		if v.Checksums == none {
-			v.Checksums = ""
-		}
-		v.Digest = digest
 		if err != nil {
 			return v, err
 		}
@@ -495,6 +476,71 @@ func (r *run) collect(ctx context.Context) (values, error) {
 	return v, err
 }
 
+// asker asks for one value, as run.ask, remembering the first failure.
+type asker func(label, guess, placeholder string, valid func(string) bool) string
+
+// asset is a file of a GitHub release.
+type asset struct{ Name, Digest string }
+
+// show lists the upstream files to choose from.
+func (r *run) show(title string, names []string) {
+	fmt.Fprintln(r.Out, "\n"+title)
+	for _, n := range names {
+		fmt.Fprintln(r.Out, "  "+clean(n))
+	}
+}
+
+// github asks for the tag and asset patterns of a GitHub upstream.
+func (r *run) github(ask asker, v *values, release, latestTag string, list []asset) (linux, windows assets) {
+	tag := ""
+	if release != "" {
+		tag = strings.Replace(latestTag, release, "{version}", 1)
+	}
+	v.Tag = ask("Upstream tag pattern", tag, "<upstream tag>", pattern_([]string{"version"}, []string{"version"}))
+	var names []string
+	for _, a := range list {
+		if release != "" {
+			names = append(names, a.Name)
+		}
+	}
+	pattern := pattern_([]string{"version", "tag", "arch", "arch_name"}, nil)
+	if r.In != nil && len(names) > 0 {
+		r.show(fmt.Sprintf("Assets of %s (Linux must be .tar.gz or .tar.xz, Windows .zip; write the version\nas {version} and the architecture as {arch}):", clean(latestTag)), names)
+	}
+	linux, windows = pickAssets(names, release, "linux"), pickAssets(names, release, "windows")
+	v.LinuxAsset = ask("Linux asset pattern (.tar.gz or .tar.xz)", linux.template, "<linux asset>", pattern)
+	guess := windows.template
+	if guess == "" {
+		guess = none
+	}
+	v.WindowsAsset = ask(`Windows asset pattern (.zip), or "none" for no MSI`, guess, "<windows asset>",
+		func(s string) bool { return s == none || pattern(s) })
+	v.Windows = v.WindowsAsset != none
+	return linux, windows
+}
+
+// githubChecksums asks how GitHub downloads are verified.
+func (r *run) githubChecksums(ask asker, v *values, release string, list []asset) {
+	pattern := pattern_([]string{"version", "tag", "arch", "arch_name"}, nil)
+	checksums := ""
+	digest := false
+	for _, a := range list {
+		if checksums == "" && checksumsRE.MatchString(a.Name) {
+			checksums = strings.ReplaceAll(a.Name, release, "{version}")
+		}
+		digest = digest || strings.HasPrefix(a.Digest, "sha256:")
+	}
+	if checksums == "" && digest {
+		checksums = none
+	}
+	v.Checksums = ask(`Checksums file, or "none"`, checksums, "<checksums file>",
+		func(s string) bool { return (s == none && digest) || (s != none && pattern(s)) })
+	if v.Checksums == none {
+		v.Checksums = ""
+	}
+	v.Digest = digest
+}
+
 // askLicense proposes the license file of an unpacked archive. An archive without one
 // is known to need no entry; an archive not seen leaves the question open.
 func (r *run) askLicense(ask func(string, string, string, func(string) bool) string, label, dir, release, arch string) string {
@@ -520,22 +566,28 @@ func (r *run) download(ctx context.Context, v values, release string) (linux, wi
 		return
 	}
 	first := v.Architectures[0]
+	upstream := descriptor.Upstream{Type: "github", Repo: v.Repo, Tag: v.Tag,
+		Asset: map[string]string{"linux": v.LinuxAsset, "windows": v.WindowsAsset}}
+	if v.Checksums != "" {
+		upstream.Verify = append(upstream.Verify, descriptor.Verification{Type: "checksums-file", Asset: v.Checksums})
+	}
+	if v.Digest {
+		upstream.Verify = append(upstream.Verify, descriptor.Verification{Type: "github-digest"})
+	}
+	verifiable := len(upstream.Verify) > 0 && !slices.Contains(descriptor.Placeholders, v.Checksums)
+	if v.Web {
+		upstream, verifiable = r.webUpstream(v)
+	}
+	if !verifiable {
+		return // never download what cannot be verified
+	}
 	d := &descriptor.Descriptor{
-		Upstream: descriptor.Upstream{Type: "github", Repo: v.Repo, Tag: v.Tag, Asset: map[string]string{"linux": v.LinuxAsset, "windows": v.WindowsAsset}},
+		Upstream: upstream,
 		Architectures: map[string]descriptor.Architecture{first.Arch: {Name: first.Name,
 			Upstream: map[string]string{"linux": first.Linux, "windows": first.Windows}}},
 		Release: descriptor.Release{Formats: v.Formats},
 	}
-	if v.Checksums != "" {
-		d.Upstream.Verify = append(d.Upstream.Verify, descriptor.Verification{Type: "checksums-file", Asset: v.Checksums})
-	}
-	if v.Digest {
-		d.Upstream.Verify = append(d.Upstream.Verify, descriptor.Verification{Type: "github-digest"})
-	}
-	if len(d.Upstream.Verify) == 0 || slices.Contains(descriptor.Placeholders, v.Checksums) {
-		return // never download what cannot be verified
-	}
-	src := r.Source(d)
+	src := r.Source(d, r.Dir)
 	rel, err := src.Version(ctx, number)
 	if err != nil {
 		slog.Warn("cannot inspect the upstream archives", "error", err)

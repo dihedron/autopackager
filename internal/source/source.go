@@ -3,16 +3,20 @@
 package source
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/dihedron/autopackager/internal/descriptor"
 	"github.com/dihedron/autopackager/internal/version"
@@ -23,7 +27,10 @@ const (
 	maxDocument = 64 << 20 // largest feed, API answer or checksums file
 )
 
-var sha256RE = regexp.MustCompile(`^[0-9a-f]{64}$`)
+var (
+	sha256RE = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	digestRE = regexp.MustCompile(`^([0-9a-f]{64}|[0-9a-f]{128})$`) // SHA-256 or SHA-512
+)
 
 // Source is where the releases of one product come from.
 type Source interface {
@@ -49,9 +56,10 @@ type Release struct {
 type File struct {
 	Name, URL string
 
-	digests   []string // expected SHA-256
-	checksums []File   // files listing further expected digests
-	module    string   // golang.org/toolchain module holding the same content
+	digests    []string    // expected SHA-256 or SHA-512
+	checksums  []File      // files listing further expected digests
+	signatures []signature // all must cover the content
+	module     string      // golang.org/toolchain module holding the same content
 }
 
 // targets lists what the descriptor's formats and architectures need, minus the
@@ -81,9 +89,22 @@ func targets(d *descriptor.Descriptor, omit []Target) ([]Target, error) {
 	return out, nil
 }
 
+// statusError is an HTTP answer other than success.
+type statusError struct {
+	url  string
+	code int
+}
+
+func (e statusError) Error() string { return fmt.Sprintf("fetching %s: HTTP %d", e.url, e.code) }
+
 // get requests url, following redirects only to HTTPS.
 func get(ctx context.Context, c *http.Client, url string) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	return request(ctx, c, http.MethodGet, url)
+}
+
+// request is get with another method.
+func request(ctx context.Context, c *http.Client, method, url string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, method, url, nil)
 	if err != nil {
 		return nil, fmt.Errorf("building request: %w", err)
 	}
@@ -106,9 +127,17 @@ func get(ctx context.Context, c *http.Client, url string) (*http.Response, error
 	}
 	if resp.StatusCode != http.StatusOK {
 		resp.Body.Close()
-		return nil, fmt.Errorf("fetching %s: HTTP %d", url, resp.StatusCode)
+		return nil, statusError{url, resp.StatusCode}
 	}
 	return resp, nil
+}
+
+// Document reads a small page over HTTPS; c nil means the default client.
+func Document(ctx context.Context, c *http.Client, url string) ([]byte, error) {
+	if c == nil {
+		c = http.DefaultClient
+	}
+	return document(ctx, c, url)
 }
 
 // document reads a small remote file into memory.
@@ -128,16 +157,16 @@ func document(ctx context.Context, c *http.Client, url string) ([]byte, error) {
 	return b, nil
 }
 
-// download saves url as the new file path and returns its SHA-256.
-func download(ctx context.Context, c *http.Client, url, path string) (digest string, err error) {
+// download saves url as the new file path and returns its SHA-256 and SHA-512.
+func download(ctx context.Context, c *http.Client, url, path string) (digests []string, err error) {
 	resp, err := get(ctx, c, url)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	defer resp.Body.Close()
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
-		return "", fmt.Errorf("creating download: %w", err)
+		return nil, fmt.Errorf("creating download: %w", err)
 	}
 	defer func() {
 		if cerr := f.Close(); err == nil && cerr != nil {
@@ -147,30 +176,108 @@ func download(ctx context.Context, c *http.Client, url, path string) (digest str
 			err = errors.Join(err, os.Remove(path))
 		}
 	}()
-	h := sha256.New()
-	n, err := io.Copy(io.MultiWriter(f, h), io.LimitReader(resp.Body, maxDownload+1))
+	short, long := sha256.New(), sha512.New()
+	n, err := io.Copy(io.MultiWriter(f, short, long), io.LimitReader(resp.Body, maxDownload+1))
 	if err != nil {
-		return "", fmt.Errorf("downloading %s: %w", url, err)
+		return nil, fmt.Errorf("downloading %s: %w", url, err)
 	}
 	if n > maxDownload {
-		return "", fmt.Errorf("%s is larger than %d bytes", url, int64(maxDownload))
+		return nil, fmt.Errorf("%s is larger than %d bytes", url, int64(maxDownload))
 	}
-	return hex.EncodeToString(h.Sum(nil)), nil
+	return []string{hex.EncodeToString(short.Sum(nil)), hex.EncodeToString(long.Sum(nil))}, nil
 }
 
-// fetch downloads name into path and requires every digest to match.
-func fetch(ctx context.Context, c *http.Client, url, path string, digests []string) error {
-	if len(digests) == 0 {
+// fetch downloads url into path and requires every digest and signature to hold.
+func fetch(ctx context.Context, c *http.Client, url, path string, digests []string, signatures ...signature) (err error) {
+	if len(digests) == 0 && len(signatures) == 0 {
 		return fmt.Errorf("%s: nothing to verify it against", url)
 	}
 	got, err := download(ctx, c, url, path)
 	if err != nil {
 		return err
 	}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, os.Remove(path))
+		}
+	}()
 	for _, want := range digests {
-		if got != want {
-			return errors.Join(fmt.Errorf("%s: sha256 mismatch: got %s, want %s", url, got, want), os.Remove(path))
+		if !slices.Contains(got, want) {
+			return fmt.Errorf("%s: checksum mismatch: got %s, want %s", url, got[len(want)/128], want)
+		}
+	}
+	for _, s := range signatures {
+		if err := checkFile(ctx, c, s, path); err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+// checkFile verifies signature s of the file at path.
+func checkFile(ctx context.Context, c *http.Client, s signature, path string) (err error) {
+	sig, err := document(ctx, c, s.url)
+	if err != nil {
+		return err
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return fmt.Errorf("opening the download: %w", err)
+	}
+	defer func() { err = errors.Join(err, f.Close()) }()
+	return s.check(f, sig)
+}
+
+// fetchVerified downloads f into dir after reading, and verifying, its checksums files.
+func fetchVerified(ctx context.Context, c *http.Client, f File, dir string) (string, error) {
+	digests := slices.Clone(f.digests)
+	for _, list := range f.checksums {
+		b, err := document(ctx, c, list.URL)
+		if err != nil {
+			return "", err
+		}
+		for _, s := range list.signatures {
+			sig, err := document(ctx, c, s.url)
+			if err != nil {
+				return "", err
+			}
+			if err := s.check(bytes.NewReader(b), sig); err != nil {
+				return "", err
+			}
+		}
+		names := []string{f.Name}
+		// some lists name files by their path below the list's own folder
+		if rel, ok := strings.CutPrefix(f.URL, list.URL[:strings.LastIndex(list.URL, "/")+1]); ok {
+			names = append(names, rel)
+		}
+		digest, err := checksum(b, names...)
+		if err != nil {
+			return "", fmt.Errorf("%s: %w", list.Name, err)
+		}
+		digests = append(digests, digest)
+	}
+	path := filepath.Join(dir, filepath.Base(f.Name))
+	if err := fetch(ctx, c, f.URL, path, digests, f.signatures...); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+// checksum finds a file, known by any of names, in a sha256sum or sha512sum style
+// list; a list holding one digest and nothing else belongs to the file.
+func checksum(list []byte, names ...string) (string, error) {
+	if fields := strings.Fields(string(list)); len(fields) == 1 {
+		if d := strings.ToLower(fields[0]); digestRE.MatchString(d) {
+			return d, nil
+		}
+	}
+	for line := range strings.Lines(string(list)) {
+		fields := strings.Fields(line)
+		if len(fields) == 2 && slices.Contains(names, strings.TrimPrefix(strings.TrimPrefix(fields[1], "*"), "./")) {
+			if d := strings.ToLower(fields[0]); digestRE.MatchString(d) {
+				return d, nil
+			}
+		}
+	}
+	return "", fmt.Errorf("no checksum for %q", names[0])
 }

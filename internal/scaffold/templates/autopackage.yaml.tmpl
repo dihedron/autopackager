@@ -3,6 +3,37 @@ apiVersion: autopackager/v1
 upstream:
 {{- if .Golang }}
   type: golang
+{{- else if .Web }}
+  type: web
+{{- if not (or .Signature .SumsSignature) }}
+  # unsigned checksums from the same server detect corruption, not a compromised server
+{{- end }}
+  index: {{ q .Index }}
+{{- if .Series }}
+  series: {{ q .Series }}
+  folder: {{ q .Folder }}
+{{- end }}
+  version: {{ q .Pattern }}
+  url:
+    linux: {{ q .LinuxAsset }}
+{{- if .Windows }}
+    windows: {{ q .WindowsAsset }}
+{{- end }}
+  # minAge: 24h   # wait before packaging a new release, by its Last-Modified date
+  verify:
+{{- with .Signature }}
+    - type: signature
+      url: {{ q . }}
+      key: {{ q $.Key }}
+{{- end }}
+{{- with .Checksums }}
+    - type: checksums-file
+      url: {{ q . }}
+{{- end }}
+{{- with .SumsSignature }}
+      signature: {{ q . }}
+      key: {{ q $.Key }}
+{{- end }}
 {{- else }}
   type: github
   repo: {{ q .Repo }}

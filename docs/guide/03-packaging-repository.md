@@ -37,8 +37,14 @@ directory and generates the signing keys there, then asks to publish the public 
 upload the private ones, default no. Existing keys are never replaced. Without this option
 the command does not touch keys.
 
-`--upstream` says where the releases come from: `github:OWNER/NAME` or `golang`. Without
-it the command guesses from the directory name.
+`--upstream` says where the releases come from: `github:OWNER/NAME`, `golang` or
+`web:https://...`, the page listing the releases. Without it the command guesses from the
+directory name.
+
+For a web page it reads the links to find the version pattern, one folder level below if
+needed, then the download, checksum and signature addresses. It never downloads a key:
+save upstream's public key under the file name it asks for, check the fingerprint and
+commit it. Until then, signed downloads are not inspected.
 
 ## The workflow
 

@@ -42,18 +42,32 @@ type Descriptor struct {
 
 // Upstream tells where releases come from and how to verify them.
 type Upstream struct {
-	Type   string            `yaml:"type"`
-	Repo   string            `yaml:"repo"`
-	Tag    string            `yaml:"tag"`
-	Asset  map[string]string `yaml:"asset"` // by operating system
-	Age    *time.Duration    `yaml:"minAge"`
-	Verify []Verification    `yaml:"verify"`
+	Type  string            `yaml:"type"`
+	Repo  string            `yaml:"repo"`
+	Tag   string            `yaml:"tag"`
+	Asset map[string]string `yaml:"asset"` // by operating system
+
+	// the web source (SPEC-004)
+	Index   string            `yaml:"index"`
+	Series  string            `yaml:"series"`
+	Folder  string            `yaml:"folder"`
+	Version string            `yaml:"version"`
+	URL     map[string]string `yaml:"url"` // by operating system
+
+	Age    *time.Duration `yaml:"minAge"`
+	Verify []Verification `yaml:"verify"`
 }
 
 // Verification is one check every downloaded file must pass.
 type Verification struct {
 	Type  string `yaml:"type"`
-	Asset string `yaml:"asset"`
+	Asset string `yaml:"asset"` // github
+
+	// web: the checksums file or signature, the signature of a checksums file, and
+	// the file of the packaging repository holding the signer's public key
+	URL       string `yaml:"url"`
+	Signature string `yaml:"signature"`
+	Key       string `yaml:"key"`
 }
 
 // Architecture maps a package architecture to upstream and file names.
@@ -76,12 +90,13 @@ type Test struct {
 }
 
 // Values replace the placeholders of a template.
-type Values struct{ Version, Tag, Arch, ArchName string }
+type Values struct{ Version, Tag, Arch, ArchName, Major, Minor, URL, Series string }
 
 // Expand replaces the placeholders of an already validated template.
 func Expand(template string, v Values) string {
 	return strings.NewReplacer("{version}", v.Version, "{tag}", v.Tag,
-		"{arch}", v.Arch, "{arch_name}", v.ArchName).Replace(template)
+		"{arch}", v.Arch, "{arch_name}", v.ArchName, "{major}", v.Major, "{minor}", v.Minor,
+		"{url}", v.URL, "{series}", v.Series).Replace(template)
 }
 
 // MinAge is how old an upstream release must be before it is packaged.
@@ -247,8 +262,8 @@ func (d *Descriptor) checkUpstream(systems []string) error {
 	}
 	switch u.Type {
 	case "golang":
-		if u.Repo != "" || u.Tag != "" || u.Asset != nil || u.Verify != nil {
-			return errors.New("upstream: golang takes no repo, tag, asset or verify (they are built in)")
+		if u.Repo != "" || u.Tag != "" || u.Asset != nil || u.Verify != nil || u.hasWeb() {
+			return errors.New("upstream: golang takes no repo, tag, asset, verify or web fields (they are built in)")
 		}
 		for arch, a := range d.Architectures {
 			if a.Upstream != nil {
@@ -256,9 +271,14 @@ func (d *Descriptor) checkUpstream(systems []string) error {
 			}
 		}
 		return nil
+	case "web":
+		return d.checkWeb(systems)
 	case "github":
 	default:
 		return fmt.Errorf("upstream.type: unsupported source %q", u.Type)
+	}
+	if u.hasWeb() {
+		return errors.New("upstream: index, series, folder, version and url belong to the web source")
 	}
 	if !repoRE.MatchString(u.Repo) {
 		return fmt.Errorf("upstream.repo: invalid repository %q", u.Repo)
@@ -289,6 +309,9 @@ func (d *Descriptor) checkUpstream(systems []string) error {
 		return errors.New("upstream.verify: at least one verification is required")
 	}
 	for _, v := range u.Verify {
+		if v.URL != "" || v.Signature != "" || v.Key != "" {
+			return errors.New("upstream.verify: url, signature and key belong to the web source")
+		}
 		switch {
 		case v.Type == "github-digest" && v.Asset == "":
 		case v.Type == "checksums-file":

@@ -156,6 +156,7 @@ func TestParseTooLarge(t *testing.T) {
 func FuzzParse(f *testing.F) {
 	f.Add([]byte(read(f, "gitleaks.yaml")))
 	f.Add([]byte(read(f, "golang.yaml")))
+	f.Add([]byte(read(f, "web.yaml")))
 	f.Add([]byte("package: {overrides: {msi: null}}"))
 	f.Fuzz(func(t *testing.T, b []byte) {
 		d, err := Parse(b)

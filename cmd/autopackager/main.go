@@ -87,7 +87,7 @@ func (c selection) resolve() (*descriptor.Descriptor, source.Source, source.Rele
 	if err != nil {
 		return nil, nil, source.Release{}, err
 	}
-	src := source.New(d)
+	src := source.New(d, ".")
 	if c.Version == "" {
 		if len(c.Omit) > 0 {
 			return nil, nil, source.Release{}, errors.New("--omit requires --version")
@@ -276,7 +276,7 @@ type repositoryInitCmd struct {
 	common
 	Interactive bool   `long:"interactive" description:"Ask for every value"`
 	WithKeys    bool   `long:"with-keys" description:"Also set up the signing keys; implies --interactive"`
-	Upstream    string `long:"upstream" value-name:"TYPE[:SPEC]" description:"Where the releases come from: github:OWNER/NAME or golang (default: guessed from the directory name)"`
+	Upstream    string `long:"upstream" value-name:"TYPE[:SPEC]" description:"Where the releases come from: github:OWNER/NAME, golang or web:https://... (default: guessed from the directory name)"`
 	Pin         string `long:"pin" value-name:"SHA" description:"Commit of autopackager the workflow calls (default: the one this binary was built from)"`
 	Replace     bool   `long:"replace" description:"Overwrite existing files"`
 }

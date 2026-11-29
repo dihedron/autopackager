@@ -24,7 +24,7 @@ The command line follows `autopackager <object> <verb>`. The objects are `descri
 
 ## Limits
 
-- Upstream sources: GitHub releases and the Go downloads feed.
+- Upstream sources: GitHub releases, the Go downloads feed and web pages.
 - Versions are one to four numbers separated by dots.
 - Package architectures: `amd64` and `arm64`.
 - MSI packages are not signed.

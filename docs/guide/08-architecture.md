@@ -31,6 +31,9 @@ The reusable workflow `.github/workflows/package.yml` runs these commands in fou
   job receives no secret.
 - **GitHub through `gh`**: releases are read and published with the GitHub CLI, so
   autopackager has no API client and handles no token itself.
+- **Web pages are read with regular expressions**, not scripts or an HTML parser: one
+  mechanism covers HTML, XML, JSON and text, and packaging repositories hold no code.
+  Only dotted numbers are taken from a page.
 - **Upstream is never trusted**: versions follow a strict grammar, file names are built
   from the descriptor, archives are extracted by autopackager with limits on size
   (8 GiB) and entries (200000), downloads are HTTPS only and always verified.

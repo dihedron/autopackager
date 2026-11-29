@@ -49,7 +49,7 @@ them in the packaging repository. `--help` works everywhere.
 
 :   Writes `autopackage.yaml` (`--file`) and `.github/workflows/package.yml` in the current
     directory, plus `etc/google-golang.sh` for `golang`. Takes `--upstream TYPE[:SPEC]`
-    (`github:OWNER/NAME` or `golang`; default: guessed from a directory named
+    (`github:OWNER/NAME`, `golang` or `web:https://...`; default: guessed from a directory named
     `autopackager-NAME`), `--pin SHA` (the commit of autopackager the workflow calls;
     default: the one the binary was built from), `--replace` to overwrite existing files,
     `--interactive` to be asked each value and `--with-keys`, which implies `--interactive`

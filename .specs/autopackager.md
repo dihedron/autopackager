@@ -66,7 +66,8 @@ GitHub releases are read and written through `gh`, as autopackager-golang does.
 ## 3. The descriptor
 
 Unknown keys are errors. Placeholders are limited to `{version}`, `{tag}`, `{arch}`
-(upstream name) and `{arch_name}` (our file name); there is no template language.
+(upstream name) and `{arch_name}` (our file name); there is no template language. The
+`web` source adds `{major}`, `{minor}`, `{url}` and `{series}` (`web-source.md`).
 Content sources starting with `upstream:` accept `{version}` and, except for `golang`,
 `{arch}` (the upstream name for the package's operating system).
 
@@ -74,7 +75,7 @@ Content sources starting with `upstream:` accept `{version}` and, except for `go
 apiVersion: autopackager/v1
 
 upstream:
-  type: github                      # github | golang
+  type: github                      # github | golang | web (web-source.md)
   repo: gitleaks/gitleaks
   tag: "v{version}"                 # how upstream tags map to versions
   asset:                            # by operating system
@@ -133,6 +134,7 @@ Further needs found in the existing packaging repositories are in `use-cases.md`
 |---|---|---|
 | `github` | highest non-draft, non-prerelease release of `repo`, or the one tagged for a given version | `checksums-file`, `github-digest` |
 | `golang` | highest stable version of `https://go.dev/dl/?mode=json`; a given version from `&include=all` (module cross-check needs Go 1.21 or later) | feed sha256 and the `golang.org/toolchain` module cross-check (moved from autopackager-golang unchanged) |
+| `web` | version numbers found on an index page of any HTTPS server (`web-source.md`) | `signature` (OpenPGP, key in the repository), `checksums-file` (SHA-256 or SHA-512) |
 
 At least one verification is mandatory and all listed ones must pass. For gitleaks 8.30.1
 both the checksums file and the GitHub digest come from the same origin as the archive, so
@@ -140,8 +142,7 @@ they detect corruption and later replacement of one of them, **not** a compromis
 account. A query for GitHub attestations of the x64 archive returned 404. `minAge` gives
 time for a bad release to be retracted.
 
-Later source types (each its own change): generic JSON feed (Zig), fixed URL with version
-discovery (Garage), signature verification with a pinned key (minisign, GPG).
+Later (see `backlog.md`): bare binaries and minisign signatures.
 
 A source is a Go interface with three operations: return the latest release, return a
 given version, and download a file with its verification. Descriptors cannot run commands to discover or verify anything.
@@ -246,7 +247,8 @@ token of each consumer repository; autopackager itself, which every consumer run
 | T10 | Partial or overwritten release | Draft, upload, check every planned asset, then publish; existing releases untouched |
 | T11 | Maintainer scripts run as root | Only from the consumer repository, never from upstream; reviewed like code |
 | T12 | Pull request changes the descriptor to publish something | Publishing runs only from `main` on schedule or manual dispatch |
-| T13 | SSRF or plain HTTP through descriptor URLs | Source types build their own URLs; redirects must stay HTTPS |
+| T13 | SSRF or plain HTTP through descriptor URLs | `github` and `golang` build their own URLs; `web` takes them from the reviewed descriptor, never a host from upstream data; HTTPS only, redirects included |
+| T21 | Hostile or compromised web upstream | See `web-source.md` §6 |
 | T14 | Scheduled workflow disabled after 60 days of inactivity | Documented, accepted |
 | T15 | Unsigned MSI replaced after download | `SHA256SUMS` signature and attestation; Windows itself verifies nothing (accepted until signing, `backlog.md`) |
 | T16 | Installer damages `PATH`, or adds a user-writable folder to it | Native `Environment` table, only our entry appended and removed; per-machine install under Program Files; Windows tests |

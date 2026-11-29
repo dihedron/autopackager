@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -168,34 +167,5 @@ func (g *GitHub) release(r ghRelease, v version.Version, omit []Target) (Release
 
 // Fetch implements Source.
 func (g *GitHub) Fetch(ctx context.Context, f File, dir string) (string, error) {
-	digests := f.digests
-	for _, list := range f.checksums {
-		b, err := document(ctx, g.Client, list.URL)
-		if err != nil {
-			return "", err
-		}
-		digest, err := checksum(b, f.Name)
-		if err != nil {
-			return "", fmt.Errorf("%s: %w", list.Name, err)
-		}
-		digests = append(digests[:len(digests):len(digests)], digest)
-	}
-	path := filepath.Join(dir, filepath.Base(f.Name))
-	if err := fetch(ctx, g.Client, f.URL, path, digests); err != nil {
-		return "", err
-	}
-	return path, nil
-}
-
-// checksum finds name in a sha256sum style list.
-func checksum(list []byte, name string) (string, error) {
-	for line := range strings.Lines(string(list)) {
-		fields := strings.Fields(line)
-		if len(fields) == 2 && strings.TrimPrefix(fields[1], "*") == name {
-			if d := strings.ToLower(fields[0]); sha256RE.MatchString(d) {
-				return d, nil
-			}
-		}
-	}
-	return "", fmt.Errorf("no sha256 for %q", name)
+	return fetchVerified(ctx, g.Client, f, dir)
 }

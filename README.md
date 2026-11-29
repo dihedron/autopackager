@@ -43,7 +43,9 @@ Packages are signed when `NFPM_SIGN_KEY` (GPG private key file) with `NFPM_PASSP
 (deb, rpm) and `NFPM_APK_SIGN_KEY` (RSA key, apk) are set; MSI packages are never signed.
 `publish` signs `SHA256SUMS` and expects `keys/<package>.gpg.pub` and `.rsa.pub`.
 
-The `golang` source needs the `go` command to verify downloads.
+The `golang` source needs the `go` command to verify downloads. The `web` source packages
+releases listed on any web page, verified by upstream's signature or checksums (see the
+guide, *Descriptor reference*).
 
 To add the install folder to the Windows `PATH`:
 
@@ -66,6 +68,7 @@ In the clone of a new repository named `autopackager-NAME`:
 $> autopackager repository init --interactive   # asks each value
 $> autopackager repository init --with-keys     # the same, then sets up the signing keys
 $> autopackager repository init --upstream github:OWNER/NAME   # writes files; fill the <placeholders>
+$> autopackager repository init --upstream web:https://downloads.apache.org/zookeeper/
 ```
 
 Then check the files, which hold guesses, as described below.

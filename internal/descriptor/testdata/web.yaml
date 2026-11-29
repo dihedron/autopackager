@@ -1,0 +1,31 @@
+apiVersion: autopackager/v1
+
+upstream:
+  type: web
+  index: https://downloads.apache.org/zookeeper/
+  version: 'href="zookeeper-(?P<version>[0-9.]+)/"'
+  url:
+    linux: https://downloads.apache.org/zookeeper/zookeeper-{version}/apache-zookeeper-{version}-bin.tar.gz
+  verify:
+    - { type: signature, url: "{url}.asc", key: upstream.asc }
+    - { type: checksums-file, url: "{url}.sha512" }
+
+architectures:
+  amd64: { upstream: { linux: x86_64 }, name: x86-64 }
+
+release:
+  tag: "v{version}"
+  asset: "zookeeper-{arch_name}-{version}"
+  formats: [deb, rpm]
+
+package:
+  name: zookeeper
+  maintainer: "Andrea Funtò <dihedron.dev@gmail.com>"
+  description: Distributed coordination service.
+  contents:
+    - src: upstream:apache-zookeeper-{version}-bin/
+      dst: /opt/zookeeper/
+      type: tree
+
+test:
+  command: [ls, /opt/zookeeper]

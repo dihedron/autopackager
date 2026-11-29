@@ -119,7 +119,7 @@ func options(t *testing.T, dirName string) Options {
 	return Options{Dir: dir, File: "autopackage.yaml", Pin: pin, PinVersion: "v0.2.0",
 		GitName: "Andrea Funtò", GitEmail: "dev@example.com",
 		GH: fakeGH("Find secrets", gitleaksAssets),
-		Source: func(*descriptor.Descriptor) source.Source {
+		Source: func(*descriptor.Descriptor, string) source.Source {
 			return fakeSource{files: map[string]string{"gitleaks": elf, "LICENSE": "MIT", "README.md": "r"}}
 		},
 		Out: &bytes.Buffer{}, Home: "/home/x"}
@@ -208,7 +208,7 @@ func TestGolangMatchesCommitted(t *testing.T) {
 // so the descriptor keeps working for the next release.
 func TestVersionedArchiveFolder(t *testing.T) {
 	o := options(t, "autopackager-gitleaks")
-	o.Source = func(*descriptor.Descriptor) source.Source {
+	o.Source = func(*descriptor.Descriptor, string) source.Source {
 		return fakeSource{files: map[string]string{"gitleaks_8.30.1_x64/gitleaks": elf, "gitleaks_8.30.1_x64/LICENSE": "MIT"}}
 	}
 	r, err := Run(context.Background(), o)
@@ -247,7 +247,7 @@ func TestPlaceholders(t *testing.T) {
 			}
 		}, []string{"<checksums file>"}},
 		"two executables": {func(o *Options) {
-			o.Source = func(*descriptor.Descriptor) source.Source {
+			o.Source = func(*descriptor.Descriptor, string) source.Source {
 				return fakeSource{files: map[string]string{"one": elf, "two": elf}}
 			}
 		}, []string{"<executable path>"}},
@@ -446,7 +446,8 @@ func TestInteractiveDeclines(t *testing.T) {
 }
 
 func TestParseUpstream(t *testing.T) {
-	for in, want := range map[string]string{"golang": "golang", "github:gitleaks/gitleaks": "gitleaks/gitleaks"} {
+	for in, want := range map[string]string{"golang": "golang", "github:gitleaks/gitleaks": "gitleaks/gitleaks",
+		"web:https://example.org/dl/": "https://example.org/dl/"} {
 		if got, err := ParseUpstream(in); err != nil || got != want {
 			t.Error(in, got, err)
 		}
@@ -455,7 +456,8 @@ func TestParseUpstream(t *testing.T) {
 		"": "expected", "gitleaks/gitleaks": "expected", "golang:x": "expected", "golang:": "expected",
 		"github": "expected", "github:": "expected", "github:o": "expected", "github:golang": "expected",
 		"GitHub:o/n": "expected", "nexus:x": "expected",
-		"gitlab:g/p": "not supported yet", "web:https://example.com/releases": "not supported yet",
+		"gitlab:g/p": "not supported yet", "web:": "expected", "web:http://example.com/": "expected",
+		"web:https://u@example.com/": "expected", "web:https://example.com/{version}": "expected",
 	} {
 		if got, err := ParseUpstream(in); err == nil || !strings.Contains(err.Error(), message) {
 			t.Error(in, got, err)
@@ -511,7 +513,7 @@ func FuzzHostileMetadata(f *testing.F) {
 		o := Options{Dir: filepath.Join(t.TempDir(), dir), File: "autopackage.yaml", Pin: pin,
 			GitName: gitName, GitEmail: email, Upstream: "github:gitleaks/gitleaks", Out: &bytes.Buffer{},
 			GH: fakeGH(description, []string{asset, "checksums.txt"}),
-			Source: func(*descriptor.Descriptor) source.Source {
+			Source: func(*descriptor.Descriptor, string) source.Source {
 				return fakeSource{files: map[string]string{"gitleaks": elf}}
 			}}
 		if os.Mkdir(o.Dir, 0o755) != nil {
@@ -537,4 +539,7 @@ var valid = map[string]string{
 	"<windows asset>": "w.zip", "<upstream architecture>": "x64", "<checksums file>": "sums",
 	"<description>": "d", "<vendor>": "v", "<homepage>": "h", "<license>": "MIT",
 	"<executable path>": "bin", "<license path>": "LICENSE", "<autopackager commit SHA>": pin,
+	"<index address>": "https://h/{series}/", "<version pattern>": "(?P<version>x)",
+	"<linux address>": "https://h/l.tar.gz", "<windows address>": "https://h/w.zip",
+	"<checksums address>": "{url}.sha256", "<signature address>": "{url}.asc", "<key file>": "k.asc",
 }

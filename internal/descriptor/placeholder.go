@@ -14,6 +14,8 @@ var Placeholders = []string{
 	"<upstream tag>", "<linux asset>", "<windows asset>", "<upstream architecture>",
 	"<checksums file>", "<description>", "<vendor>", "<homepage>", "<license>",
 	"<executable path>", "<license path>", "<autopackager commit SHA>",
+	"<index address>", "<version pattern>", "<linux address>", "<windows address>",
+	"<checksums address>", "<signature address>", "<key file>",
 }
 
 // unfilled returns an error naming the first placeholder found in a value or key.

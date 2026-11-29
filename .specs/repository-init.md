@@ -59,8 +59,8 @@ autopackager repository init [--interactive] [--with-keys] [--upstream TYPE[:SPE
 |---|---|
 | `github:OWNER/NAME` | releases of a GitHub repository |
 | `golang` | the Go distribution; takes no spec |
-| `gitlab:OWNER/NAME` | planned: refused as not supported yet |
-| `web:<address of the releases page>` | possible later: refused as not supported yet |
+| `web:https://...` | releases listed on a web page (`web-source.md` §5) |
+| `gitlab:OWNER/NAME` | refused as not supported yet |
 | anything else | refused, naming the accepted forms |
 
 The interactive question takes the same syntax. The descriptor format does not depend on
@@ -93,5 +93,5 @@ it.
 
 ## 5. Not included
 
-GitLab (SPEC-004), generating README or `.gitignore`, upstream sources other than
-GitHub and golang (see the backlog), creating the GitHub repository.
+GitLab, generating README or `.gitignore`, upstream sources other than GitHub, golang
+and web (see the backlog), creating the GitHub repository.

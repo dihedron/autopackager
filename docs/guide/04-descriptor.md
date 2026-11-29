@@ -9,23 +9,80 @@
 ## Placeholders
 
 Names and tags may use `{version}`; asset names also `{tag}`, `{arch}` (upstream's name)
-and `{arch_name}` (yours). There is no template language.
+and `{arch_name}` (yours). Addresses of the `web` source have their own, below. There is no
+template language.
 
 ## `upstream`
 
 | Key | Meaning |
 | :--- | :--- |
-| `upstream.type` | `github` or `golang`. `golang` takes none of the keys below except `minAge` |
-| `upstream.repo` | `owner/name` of the project on GitHub |
-| `upstream.tag` | How tags map to versions, e.g. `v{version}` |
-| `upstream.asset` | The file to download, per operating system: `linux`, `windows`; a `.tar.gz`, `.tar.xz` or `.zip` archive |
-| `upstream.minAge` | Ignore releases younger than this; default `24h` for `github`, `0` for `golang` |
+| `upstream.type` | `github`, `golang` or `web`. `golang` takes none of the keys below except `minAge` |
+| `upstream.repo` | `github`: `owner/name` of the project |
+| `upstream.tag` | `github`: how tags map to versions, e.g. `v{version}` |
+| `upstream.asset` | `github`: the file to download, per operating system: `linux`, `windows`; a `.tar.gz`, `.tar.xz` or `.zip` archive |
+| `upstream.minAge` | Ignore releases younger than this; default `24h` for `github`, `0` otherwise |
 | `upstream.verify` | Checks every download must pass; at least one |
-| `upstream.verify.type` | `checksums-file` or `github-digest` |
-| `upstream.verify.asset` | Name of the checksums file, for `checksums-file` |
+| `upstream.verify.type` | `checksums-file`; for `github` also `github-digest`; for `web` also `signature` |
+| `upstream.verify.asset` | `github`: name of the checksums file |
 
 The `golang` source checks the feed's SHA-256 and compares the archive with the
 `golang.org/toolchain` module vouched for by the Go checksum database.
+
+## The `web` source
+
+For releases listed on a web page: a directory index, a download page, a JSON or text
+file. Versions are found in the raw page with a regular expression, and addresses are
+built from them.
+
+```{.yaml include="internal/descriptor/testdata/web.yaml"}
+```
+
+| Key | Meaning |
+| :--- | :--- |
+| `upstream.index` | The page listing the releases, over HTTPS |
+| `upstream.version` | [RE2](https://github.com/google/re2/wiki/Syntax) expression with one group, `(?P<version>...)`. Only dotted numbers it captures count: end it with what follows a final release, such as `/"`, so that pre-releases do not match |
+| `upstream.url` | The download address per operating system, ending in `.tar.gz`, `.tgz`, `.tar.xz`, `.txz` or `.zip`, without query |
+| `upstream.series` | Optional: expression with the group `(?P<series>...)` finding folders on the index, when versions are listed one level down |
+| `upstream.folder` | With `series`: the address of a folder, holding `{series}`; `version` applies to it |
+| `upstream.verify.url` | Address of the signature or of the checksums file |
+| `upstream.verify.signature` | Optional, on `checksums-file`: address of the signature of that file |
+| `upstream.verify.key` | With a signature: file of the packaging repository holding upstream's public key |
+
+Addresses may use `{version}`, `{major}`, `{minor}` (`0` if the version has none),
+`{arch}` and `{arch_name}`, after the host only. A `verify` address may start with
+`{url}`, the download address, as in `{url}.asc`. For CMake:
+
+```yaml
+upstream:
+  type: web
+  index: https://cmake.org/files/
+  series: 'href="v(?P<series>[0-9.]+)/"'
+  folder: https://cmake.org/files/v{series}/
+  version: 'href="cmake-(?P<version>[0-9.]+)-linux-x86_64\.tar\.gz"'
+  url:
+    linux: https://cmake.org/files/v{major}.{minor}/cmake-{version}-linux-{arch}.tar.gz
+  verify:
+    - type: checksums-file
+      url: https://cmake.org/files/v{major}.{minor}/cmake-{version}-SHA-256.txt
+      signature: https://cmake.org/files/v{major}.{minor}/cmake-{version}-SHA-256.txt.asc
+      key: upstream.asc
+```
+
+**Verification.** Use a signature wherever upstream publishes one: checksums taken from the
+same server detect corruption, not a compromised server. Signatures are detached OpenPGP
+ones. Save upstream's public key (an armored block, a `KEYS` file or a binary key ring) in
+the repository and check its fingerprint through another channel; no key is ever fetched
+at run time, and an expired or revoked key is refused. Checksums are SHA-256 or SHA-512,
+in `sha256sum` layout or as a file holding the digest alone.
+
+**Choosing a release.** The highest version whose download and verification files all
+exist is packaged; up to ten versions are tried. With `minAge`, each file's
+`Last-Modified` date must be that old. `--version` does not read the index, so releases
+no longer listed can be built while their files exist.
+
+Not supported: downloads that are not archives, minisign and Sigstore signatures, pages
+that need a login or build their links with JavaScript. autopackager does not compile
+source releases.
 
 ## `architectures`
 
@@ -34,7 +91,7 @@ A map from package architecture (`amd64`, `arm64`) to:
 | Key | Meaning |
 | :--- | :--- |
 | `architectures.<arch>.name` | The architecture in your file names |
-| `architectures.<arch>.upstream` | Upstream's name for it, per operating system (`github` only) |
+| `architectures.<arch>.upstream` | Upstream's name for it, per operating system (`github` and `web`) |
 
 ## `release`
 
