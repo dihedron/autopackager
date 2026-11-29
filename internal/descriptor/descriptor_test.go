@@ -74,7 +74,7 @@ func TestParseRejects(t *testing.T) {
 		{"golang with repo", "golang", "  type: golang\n", "  type: golang\n  repo: a/b\n", "golang"},
 		{"architecture", "gitleaks", "  arm64: {", "  mips: {", "mips"},
 		{"architecture name", "gitleaks", "name: x86-64", "name: ../x", "name"},
-		{"upstream arch missing", "gitleaks", "linux: x64, windows: x64", "linux: x64", "windows"},
+		{"upstream arch invalid", "gitleaks", "linux: x64, windows: x64", "linux: x64, windows: ../x", "windows"},
 		{"format", "gitleaks", "apk, msi]", "apk, exe]", "exe"},
 		{"duplicate format", "gitleaks", "[deb, rpm,", "[deb, deb, rpm,", "deb"},
 		{"release tag", "gitleaks", "release:\n  tag: \"v{version}\"", "release:\n  tag: \"v {version}\"", "release.tag"},
@@ -167,4 +167,40 @@ func FuzzParse(f *testing.F) {
 			t.Fatalf("descriptor %v with error %v", d, err)
 		}
 	})
+}
+
+// SPEC-006: upstream may build a system for only some architectures.
+func TestPartialTargets(t *testing.T) {
+	full := read(t, "gitleaks.yaml")
+	parse := func(old, new string) (*Descriptor, error) {
+		if !strings.Contains(full, old) {
+			t.Fatalf("%q is not in the example", old)
+		}
+		return Parse([]byte(strings.Replace(full, old, new, 1)))
+	}
+	d, err := parse("linux: arm64, windows: arm64", "linux: arm64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !d.Builds("linux", "arm64") || d.Builds("windows", "arm64") || !d.Builds("windows", "amd64") || d.Builds("linux", "mips") {
+		t.Error("wrong targets")
+	}
+	g, err := Parse([]byte(read(t, "golang.yaml")))
+	if err != nil || !g.Builds("linux", "arm64") {
+		t.Error("golang builds every system", err)
+	}
+	for name, c := range map[string][3]string{
+		"misspelled key":        {"linux: arm64, windows: arm64", "linux: arm64, windos: arm64", "windos"},
+		"empty value":           {"linux: arm64, windows: arm64", `linux: arm64, windows: ""`, "windows"},
+		"architecture, nothing": {"upstream: { linux: arm64, windows: arm64 }, ", "", "arm64"},
+	} {
+		if _, err := parse(c[0], c[1]); err == nil || !strings.Contains(err.Error(), c[2]) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	none := strings.NewReplacer("linux: x64, windows: x64", "linux: x64",
+		"linux: arm64, windows: arm64", "linux: arm64").Replace(full)
+	if _, err := Parse([]byte(none)); err == nil || !strings.Contains(err.Error(), "windows") {
+		t.Errorf("system without architecture: %v", err)
+	}
 }

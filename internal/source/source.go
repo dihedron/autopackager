@@ -67,7 +67,7 @@ type File struct {
 	module     string      // golang.org/toolchain module holding the same content
 }
 
-// targets lists what the descriptor's formats and architectures need, minus the
+// targets lists what upstream builds of the descriptor's formats and architectures, minus the
 // omitted ones, which must be among them and must not be all of them.
 func targets(d *descriptor.Descriptor, omit []Target) ([]Target, error) {
 	var out []Target
@@ -77,7 +77,7 @@ func targets(d *descriptor.Descriptor, omit []Target) ([]Target, error) {
 			if format == "msi" {
 				t.OS = "windows"
 			}
-			if !slices.Contains(out, t) {
+			if d.Builds(t.OS, arch) && !slices.Contains(out, t) {
 				out = append(out, t)
 			}
 		}

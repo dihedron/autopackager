@@ -70,7 +70,7 @@ func Run(ctx context.Context, o Options) error {
 	}
 	var formats []string
 	for _, f := range o.Descriptor.Release.Formats {
-		if release.OS(f) == o.OS {
+		if release.OS(f) == o.OS && o.Descriptor.Builds(o.OS, o.Arch) {
 			formats = append(formats, f)
 		}
 	}

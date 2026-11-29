@@ -187,3 +187,13 @@ func TestWindows(t *testing.T) {
 		}
 	}
 }
+
+// SPEC-006: an architecture without a build for this system has nothing to test.
+func TestNothingBuiltHere(t *testing.T) {
+	o := options(t)
+	delete(o.Descriptor.Architectures["amd64"].Upstream, "windows")
+	o.OS = "windows"
+	if err := Run(context.Background(), o); err == nil || !strings.Contains(err.Error(), "nothing to test") {
+		t.Error(err)
+	}
+}

@@ -149,11 +149,9 @@ func (d *Descriptor) checkWeb(systems []string) error {
 		if u.URL[system] == "" {
 			return fmt.Errorf("upstream.url.%s is required by release.formats", system)
 		}
-		for arch, a := range d.Architectures {
-			if !nameRE.MatchString(a.Upstream[system]) {
-				return fmt.Errorf("architectures.%s.upstream.%s: missing or invalid", arch, system)
-			}
-		}
+	}
+	if err := d.checkTargets(systems); err != nil {
+		return err
 	}
 	if len(u.Verify) == 0 {
 		return errors.New("upstream.verify: at least one verification is required")

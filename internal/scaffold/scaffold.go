@@ -456,7 +456,14 @@ func (r *run) collect(ctx context.Context) (values, error) {
 			entry := architecture{Arch: a}
 			entry.Linux = ask("Upstream name of "+a+" on Linux", linux.arch[a], "<upstream architecture>", descriptor.ValidName)
 			if v.Windows {
-				entry.Windows = ask("Upstream name of "+a+" on Windows", windows.arch[a], "<upstream architecture>", descriptor.ValidName)
+				guess := windows.arch[a]
+				if guess == "" && len(windows.arch) > 0 {
+					guess = none // upstream builds Windows, but not for this architecture
+				}
+				entry.Windows = ask("Upstream name of "+a+` on Windows, or "none"`, guess, "<upstream architecture>", descriptor.ValidName)
+				if entry.Windows == none {
+					entry.Windows = ""
+				}
 			}
 			entry.Name = ask("Name of "+a+" in your file names", archName(a), "", descriptor.ValidName)
 			v.Architectures = append(v.Architectures, entry)
@@ -624,11 +631,14 @@ func (r *run) download(ctx context.Context, v values, release string) (linux, wi
 	if !verifiable {
 		return // never download what cannot be verified
 	}
+	names := map[string]string{"linux": first.Linux}
+	if first.Windows != "" {
+		names["windows"] = first.Windows
+	}
 	d := &descriptor.Descriptor{
-		Upstream: upstream,
-		Architectures: map[string]descriptor.Architecture{first.Arch: {Name: first.Name,
-			Upstream: map[string]string{"linux": first.Linux, "windows": first.Windows}}},
-		Release: descriptor.Release{Formats: v.Formats},
+		Upstream:      upstream,
+		Architectures: map[string]descriptor.Architecture{first.Arch: {Name: first.Name, Upstream: names}},
+		Release:       descriptor.Release{Formats: v.Formats},
 	}
 	src := r.Source(d, r.Dir)
 	rel, err := src.Version(ctx, number)

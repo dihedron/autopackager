@@ -87,7 +87,8 @@ upstream:
       asset: "gitleaks_{version}_checksums.txt"
     - type: github-digest
 
-architectures:                      # package arch -> names
+architectures:                      # package arch -> names; a system upstream does not
+                                    # build is left out (partial-targets.md)
   amd64: { upstream: { linux: x64,   windows: x64 },   name: x86-64 }
   arm64: { upstream: { linux: arm64, windows: arm64 }, name: arm64 }
 
@@ -162,6 +163,8 @@ given version, and download a file with its verification. Descriptors cannot run
   windows/arm64` (repeatable) leaves a target out on purpose; it must be one the
   descriptor builds, at least one must remain, and the release notes list it. Scheduled
   runs never omit.
+- A system the descriptor leaves out of an architecture builds no package and is listed
+  in the release notes like an omitted one (`partial-targets.md`).
 - Only the highest published version is marked "latest" on GitHub.
 - Each release carries the packages, `SHA256SUMS`, `SHA256SUMS.asc`, the public keys and a
   build provenance attestation.

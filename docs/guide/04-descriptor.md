@@ -95,6 +95,19 @@ A map from package architecture (`amd64`, `arm64`) to:
 | `architectures.<arch>.name` | The architecture in your file names |
 | `architectures.<arch>.upstream` | Upstream's name for it, per operating system (`github` and `web`) |
 
+An operating system left out of `upstream` gets no package for that architecture. For an
+upstream without a Windows build for `arm64`:
+
+```yaml
+architectures:
+  amd64: { upstream: { linux: x86_64, windows: x86_64 }, name: x86-64 }
+  arm64: { upstream: { linux: arm64 }, name: arm64 }   # no MSI
+```
+
+Every release notes the gap. Each architecture needs at least one system, and each system
+the formats need must have at least one architecture. A file missing upstream for a
+declared system still fails the release. Add the key when upstream starts building it.
+
 ## `release`
 
 | Key | Meaning |

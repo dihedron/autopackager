@@ -91,3 +91,16 @@ func TestPlanOlderAndOmitted(t *testing.T) {
 		t.Errorf("%+v %v", p, err)
 	}
 }
+
+// SPEC-006: the gap of a resolved release is listed and gets no package.
+func TestPlanPartialTargets(t *testing.T) {
+	d := load(t, "gitleaks.yaml")
+	delete(d.Architectures["arm64"].Upstream, "windows")
+	p, err := NewPlan(d, rel(t, "8.30.1", everything[:3]...), nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !p.Latest || strings.Join(p.Omitted, " ") != "windows/arm64" || len(p.Include) != 2 || len(p.Include[1].Packages) != 3 {
+		t.Errorf("%+v", p)
+	}
+}

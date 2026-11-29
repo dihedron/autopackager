@@ -26,7 +26,8 @@ autopackager repository init [--interactive] [--with-keys] [--upstream TYPE[:SPE
   - from `gh`: description, license, homepage, vendor; from the latest release: tag
     pattern, Linux `tar.gz` or `tar.xz` and Windows `zip` asset patterns for `amd64` and `arm64`,
     checksums file, GitHub digest; `msi` only when Windows assets exist; the MSI upgrade
-    code of the descriptor being replaced, else a new random one;
+    code of the descriptor being replaced, else a new random one. Windows is left out of
+    an architecture upstream builds only for Linux (`partial-targets.md`);
   - from the downloaded, verified `amd64` archives (existing source and `archive.Extract`):
     executable path and LICENSE file, with the version and the upstream architecture in
     them written as `{version}` and `{arch}`. Nothing from them is executed;

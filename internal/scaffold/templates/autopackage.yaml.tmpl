@@ -56,7 +56,7 @@ upstream:
 
 architectures:
 {{- range .Architectures }}
-  {{ .Arch }}: { {{ if not $.Golang }}upstream: { linux: {{ q .Linux }}{{ if $.Windows }}, windows: {{ q .Windows }}{{ end }} }, {{ end }}name: {{ q .Name }} }
+  {{ .Arch }}: { {{ if not $.Golang }}upstream: { linux: {{ q .Linux }}{{ with .Windows }}, windows: {{ q . }}{{ end }} }, {{ end }}name: {{ q .Name }} }
 {{- end }}
 
 release:

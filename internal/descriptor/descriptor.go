@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -302,11 +303,9 @@ func (d *Descriptor) checkUpstream(systems []string) error {
 		if u.Asset[system] == "" {
 			return fmt.Errorf("upstream.asset.%s is required by release.formats", system)
 		}
-		for arch, a := range d.Architectures {
-			if !nameRE.MatchString(a.Upstream[system]) {
-				return fmt.Errorf("architectures.%s.upstream.%s: missing or invalid", arch, system)
-			}
-		}
+	}
+	if err := d.checkTargets(systems); err != nil {
+		return err
 	}
 	if len(u.Verify) == 0 {
 		return errors.New("upstream.verify: at least one verification is required")
@@ -323,6 +322,42 @@ func (d *Descriptor) checkUpstream(systems []string) error {
 			}
 		default:
 			return fmt.Errorf("upstream.verify: invalid verification %q", v.Type)
+		}
+	}
+	return nil
+}
+
+// Builds reports whether there is an upstream build of the system for the architecture.
+// golang knows its own builds; the other sources have one per key of
+// architectures.<arch>.upstream.
+func (d *Descriptor) Builds(system, arch string) bool {
+	a, ok := d.Architectures[arch]
+	if !ok || d.Upstream.Type == "golang" {
+		return ok
+	}
+	_, ok = a.Upstream[system]
+	return ok
+}
+
+// checkTargets validates the upstream names of the architectures. A system may be
+// missing for some of them, but a misspelled one must not silently drop packages.
+func (d *Descriptor) checkTargets(systems []string) error {
+	for arch, a := range d.Architectures {
+		for system, name := range a.Upstream {
+			if system != "linux" && system != "windows" {
+				return fmt.Errorf("architectures.%s.upstream: unknown operating system %q", arch, system)
+			}
+			if !nameRE.MatchString(name) {
+				return fmt.Errorf("architectures.%s.upstream.%s: invalid value %q", arch, system, name)
+			}
+		}
+		if !slices.ContainsFunc(systems, func(s string) bool { return d.Builds(s, arch) }) {
+			return fmt.Errorf("architectures.%s.upstream: no operating system that release.formats needs", arch)
+		}
+	}
+	for _, system := range systems {
+		if !slices.ContainsFunc(slices.Collect(maps.Keys(d.Architectures)), func(a string) bool { return d.Builds(system, a) }) {
+			return fmt.Errorf("architectures: none has upstream.%s, required by release.formats", system)
 		}
 	}
 	return nil

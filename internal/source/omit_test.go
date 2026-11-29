@@ -54,3 +54,29 @@ func TestGolangOmit(t *testing.T) {
 		t.Fatal(rel, err)
 	}
 }
+
+// SPEC-006: a target the descriptor does not declare needs no file and cannot be omitted.
+func TestGitHubPartialTargets(t *testing.T) {
+	ctx := context.Background()
+	f := newFakeGitHub(t)
+	r := f.add("8.29.0", time.Hour, false, false)
+	var kept []map[string]any
+	for _, a := range r["assets"].([]map[string]any) {
+		if a["name"] != "gitleaks_8.29.0_windows_arm64.zip" {
+			kept = append(kept, a)
+		}
+	}
+	r["assets"] = kept
+	s, v, gap := f.source(), ver(t, "8.29.0"), Target{"windows", "arm64"}
+	delete(s.d.Architectures["arm64"].Upstream, "windows")
+	rel, err := s.Version(ctx, v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := rel.Files[gap]; ok || len(rel.Files) != 3 {
+		t.Fatalf("files %v", rel.Files)
+	}
+	if _, err := s.Version(ctx, v, gap); err == nil {
+		t.Error("omitting an undeclared target accepted")
+	}
+}

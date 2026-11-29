@@ -592,3 +592,25 @@ func TestChecksumsWithoutVersion(t *testing.T) {
 		t.Errorf("guess %q", guess)
 	}
 }
+
+// SPEC-006: upstream without a Windows arm64 build gets no key for it.
+func TestPartialTargets(t *testing.T) {
+	assets := slices.DeleteFunc(slices.Clone(gitleaksAssets), func(a string) bool { return a == "gitleaks_8.30.1_windows_arm64.zip" })
+	for _, asked := range []bool{false, true} {
+		o := options(t, "autopackager-gitleaks")
+		o.GH = fakeGH("Find secrets", assets)
+		if asked {
+			interactive(&o, map[string][]string{"Write these files": {"y"}})
+		}
+		if _, err := Run(context.Background(), o); err != nil {
+			t.Fatal(err, o.Out)
+		}
+		d, err := descriptor.Parse([]byte(read(t, filepath.Join(o.Dir, "autopackage.yaml"))))
+		if err != nil {
+			t.Fatal(asked, err)
+		}
+		if !d.Builds("linux", "arm64") || d.Builds("windows", "arm64") || !d.Builds("windows", "amd64") {
+			t.Error(asked, d.Architectures)
+		}
+	}
+}

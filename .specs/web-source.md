@@ -49,8 +49,9 @@ Validation:
   part has `{minor}` 0.
 - A download address has no query or fragment; its last path element is a plain file
   name ending in `.tar.gz`, `.tgz`, `.tar.xz`, `.txz` or `.zip`.
-- `url` and `architectures.<arch>.upstream` are required for every operating system the
-  release formats need.
+- `url` is required for every operating system the release formats need;
+  `architectures.<arch>.upstream` names those upstream builds for the architecture
+  (`partial-targets.md`).
 - `verify` holds at least one `signature` or `checksums-file`. A signature needs `key`,
   a local path in the packaging repository.
 - `web` refuses `repo`, `tag` and `asset`; `github` and `golang` refuse the fields above.
