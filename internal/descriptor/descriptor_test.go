@@ -107,6 +107,9 @@ func TestParseRejects(t *testing.T) {
 		{"path other property", "gitleaks", "value: \"[INSTALLFOLDER]\"", "value: \"[INSTALLFOLDER][TempFolder]\"", "PATH"},
 		{"path in override", "gitleaks", "    msi:\n      contents:", "    msi:\n      msi: { environment: [{ name: Path, value: x }] }\n      contents:", "PATH"},
 		{"msi contents", "golang", "[deb, rpm, apk]", "[deb, msi]", "msi"},
+		{"icon outside", "gitleaks", "  msi:\n    upgrade_code", "  msi:\n    shortcuts: [{ name: g, target: /gitleaks.exe, icon: /etc/hostname }]\n    upgrade_code", "icon"},
+		{"icon escapes download", "gitleaks", "  msi:\n    upgrade_code", "  msi:\n    shortcuts: [{ name: g, target: /gitleaks.exe, icon: upstream:../x.exe }]\n    upgrade_code", "icon"},
+		{"icon outside in override", "gitleaks", "    msi:\n      contents:", "    msi:\n      msi: { shortcuts: [{ name: g, target: /gitleaks.exe, icon: ../x.exe }] }\n      contents:", "icon"},
 		{"no test", "gitleaks", "  command: [gitleaks, version]\n", "", "test.command"},
 		// bypasses of the checks above
 		{"alias", "golang", "  description: The Go programming language.\n", "  description: &p /etc/shadow\n  changelog: *p\n", "alias"},

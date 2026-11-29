@@ -122,6 +122,8 @@ For MSI packages:
 
 - `package.overrides.msi.contents` lists the Windows files and
   `package.msi.upgrade_code` (a braced, upper case GUID) is required. Never change it.
+  A shortcut `icon` is named like a content `src`: a path in the repository, or
+  `upstream:` followed by a path in the download.
 - `package.msi.environment` may append `[INSTALLFOLDER]`, or a folder below it, to `PATH`;
   nothing else is accepted for `PATH`.
 - List a Windows executable without a version resource in `package.msi.file_versions` with

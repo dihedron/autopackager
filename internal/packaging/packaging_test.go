@@ -187,6 +187,50 @@ func TestBuildSigned(t *testing.T) {
 }
 
 // AC6, T5
+// SPEC-005 fix 5: a shortcut icon is read like a content source.
+func TestShortcutIcon(t *testing.T) {
+	outside := tree(t, "secret")
+	job := func(icon string) Job {
+		return Job{Descriptor: load(t, "  msi:\n    upgrade_code", "  msi:\n    shortcuts: [{ name: g, target: /gitleaks.exe, icon: \""+icon+"\" }]\n    upgrade_code"),
+			Version: "1.2.3", Revision: 1, Arch: "amd64", Format: "msi", Repo: tree(t, "own.exe"),
+			Upstream: tree(t, "gitleaks", "gitleaks.exe", "LICENSE"), Output: filepath.Join(t.TempDir(), "p")}
+	}
+	for icon, root := range map[string]func(Job) string{
+		"upstream:gitleaks.exe": func(j Job) string { return j.Upstream },
+		"own.exe":               func(j Job) string { return j.Repo },
+	} {
+		j := job(icon)
+		config, err := j.Descriptor.Config()
+		if err != nil {
+			t.Fatal(err)
+		}
+		info, err := config.Get("msi")
+		if err != nil {
+			t.Fatal(err)
+		}
+		info.Version = j.Version
+		if err := resolve(info, j); err != nil {
+			t.Fatal(icon, err)
+		}
+		want, err := filepath.EvalSymlinks(root(j))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := info.MSI.Shortcuts[0].Icon; filepath.Dir(got) != want {
+			t.Errorf("%s resolved to %s, want a file of %s", icon, got, want)
+		}
+	}
+	linked := job("l.exe")
+	if err := os.Symlink(filepath.Join(outside, "secret"), filepath.Join(linked.Repo, "l.exe")); err != nil {
+		t.Fatal(err)
+	}
+	for name, j := range map[string]Job{"link": linked, "missing": job("upstream:none.exe")} {
+		if err := Build(j); err == nil || !strings.Contains(err.Error(), "icon") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
 func TestBuildRejects(t *testing.T) {
 	outside := tree(t, "secret")
 	secret := filepath.Join(outside, "secret")

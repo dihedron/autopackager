@@ -355,14 +355,17 @@ func (d *Descriptor) checkPackage() error {
 		if f.Type == "dir" || f.Type == "ghost" || f.Type == "symlink" {
 			continue // nothing is read from src
 		}
-		// shortcut: lexical check only; the build must also resolve symlinks (T5).
-		// braces and classes could glob their way out of a lexically local path
-		src, downloaded := strings.CutPrefix(f.Source, UpstreamPrefix)
-		if downloaded { // folders there are often named after what they hold
-			src = placeholdersInSource(src, d.Upstream.Type != "golang")
-		}
-		if !filepath.IsLocal(src) || strings.ContainsAny(src, `{}[]\`) {
+		if !d.localSource(f.Source) {
 			return fmt.Errorf("package.contents: src %q must be a relative path inside the repository or the download", f.Source)
+		}
+	}
+	shortcuts := slices.Clone(c.MSI.Shortcuts)
+	for _, o := range c.Overrides {
+		shortcuts = append(shortcuts, o.MSI.Shortcuts...)
+	}
+	for _, s := range shortcuts {
+		if s.Icon != "" && !d.localSource(s.Icon) {
+			return fmt.Errorf("package.msi.shortcuts: icon %q must be a relative path inside the repository or the download", s.Icon)
 		}
 	}
 	if err := checkPath(c.MSI.Environment); err != nil {
@@ -387,6 +390,18 @@ func (d *Descriptor) checkPackage() error {
 		return errors.New("package.msi.upgrade_code must be a braced uppercase GUID")
 	}
 	return nil
+}
+
+// localSource reports whether a file nFPM reads is named by a path inside the
+// repository or the download.
+// shortcut: lexical check only; the build must also resolve symlinks (T5).
+func (d *Descriptor) localSource(source string) bool {
+	path, downloaded := strings.CutPrefix(source, UpstreamPrefix)
+	if downloaded { // folders there are often named after what they hold
+		path = placeholdersInSource(path, d.Upstream.Type != "golang")
+	}
+	// braces and classes could glob their way out of a lexically local path
+	return filepath.IsLocal(path) && !strings.ContainsAny(path, `{}[]\`)
 }
 
 // checkPath allows only appending a folder of the product to the Windows PATH: replacing

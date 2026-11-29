@@ -123,11 +123,9 @@ func checkMSIVersion(v string) error {
 // resolve points every file nFPM will read at its real place, refusing anything
 // that is, or leads, outside the download or the repository.
 func resolve(info *nfpm.Info, j Job) error {
-	for _, c := range info.Contents {
-		if c.Type == "dir" || c.Type == "ghost" || c.Type == "symlink" {
-			continue
-		}
-		root, src := j.Repo, c.Source
+	// locate finds a source in the repository or, if marked so, in the download
+	locate := func(source string) (string, error) {
+		root, src := j.Repo, source
 		if rest, ok := strings.CutPrefix(src, descriptor.UpstreamPrefix); ok {
 			system := "linux"
 			if j.Format == "msi" {
@@ -137,11 +135,29 @@ func resolve(info *nfpm.Info, j Job) error {
 			root, src = j.Upstream, descriptor.Expand(rest, descriptor.Values{
 				Version: info.Version, Arch: j.Descriptor.Architectures[j.Arch].Upstream[system]})
 		}
-		full, err := contained(root, src)
+		return contained(root, src)
+	}
+	for _, c := range info.Contents {
+		if c.Type == "dir" || c.Type == "ghost" || c.Type == "symlink" {
+			continue
+		}
+		full, err := locate(c.Source)
 		if err != nil {
 			return fmt.Errorf("content %q: %w", c.Source, err)
 		}
 		c.Source = full
+	}
+	if j.Format == "msi" { // only MSI reads them
+		for i, s := range info.MSI.Shortcuts {
+			if s.Icon == "" {
+				continue
+			}
+			full, err := locate(s.Icon)
+			if err != nil {
+				return fmt.Errorf("shortcut icon %q: %w", s.Icon, err)
+			}
+			info.MSI.Shortcuts[i].Icon = full
+		}
 	}
 	for _, p := range []*string{
 		&info.Changelog,
