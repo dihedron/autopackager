@@ -4,6 +4,7 @@ package source
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"crypto/sha512"
@@ -17,6 +18,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/dihedron/autopackager/internal/descriptor"
 	"github.com/dihedron/autopackager/internal/version"
@@ -31,6 +33,9 @@ var (
 	sha256RE = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	digestRE = regexp.MustCompile(`^([0-9a-f]{64}|[0-9a-f]{128})$`) // SHA-256 or SHA-512
 )
+
+// stallLimit is how long a server may send nothing before the request is cancelled.
+var stallLimit = 2 * time.Minute
 
 // Source is where the releases of one product come from.
 type Source interface {
@@ -102,8 +107,42 @@ func get(ctx context.Context, c *http.Client, url string) (*http.Response, error
 	return request(ctx, c, http.MethodGet, url)
 }
 
-// request is get with another method.
-func request(ctx context.Context, c *http.Client, method, url string) (*http.Response, error) {
+// watched is a response body that cancels its request when no data arrives.
+type watched struct {
+	io.ReadCloser
+	ctx    context.Context
+	cancel context.CancelCauseFunc
+	timer  *time.Timer
+}
+
+func (w watched) Read(p []byte) (int, error) {
+	n, err := w.ReadCloser.Read(p)
+	if n > 0 {
+		w.timer.Reset(stallLimit)
+	}
+	if err != nil && !errors.Is(err, io.EOF) {
+		err = cmp.Or(context.Cause(w.ctx), err) // say why it was cancelled
+	}
+	return n, err
+}
+
+func (w watched) Close() error {
+	w.timer.Stop()
+	defer w.cancel(nil)
+	return w.ReadCloser.Close()
+}
+
+// request is get with another method. The caller must close the body.
+func request(ctx context.Context, c *http.Client, method, url string) (_ *http.Response, err error) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	limit := stallLimit
+	timer := time.AfterFunc(limit, func() { cancel(fmt.Errorf("no data for %s", limit)) })
+	defer func() {
+		if err != nil {
+			timer.Stop()
+			cancel(nil)
+		}
+	}()
 	req, err := http.NewRequestWithContext(ctx, method, url, nil)
 	if err != nil {
 		return nil, fmt.Errorf("building request: %w", err)
@@ -123,12 +162,16 @@ func request(ctx context.Context, c *http.Client, method, url string) (*http.Res
 	}
 	resp, err := strict.Do(req)
 	if err != nil {
+		if cause := context.Cause(ctx); cause != nil {
+			err = fmt.Errorf("%w: %w", cause, err)
+		}
 		return nil, fmt.Errorf("fetching %s: %w", url, err)
 	}
 	if resp.StatusCode != http.StatusOK {
 		resp.Body.Close()
 		return nil, statusError{url, resp.StatusCode}
 	}
+	resp.Body = watched{resp.Body, ctx, cancel, timer}
 	return resp, nil
 }
 

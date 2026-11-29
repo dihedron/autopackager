@@ -9,6 +9,7 @@ token of each packaging repository; autopackager itself, which every consumer ru
 | Upstream account compromised | Second source where one exists (Go module); minimum age; **residual risk accepted** |
 | Hostile version or file name | Strict grammar; names built from the descriptor; values reach scripts through variables |
 | Compromised web server | Signature with a key kept in the packaging repository; unsigned checksums detect corruption only |
+| A server stalls the run | Requests without data for 2 minutes are cancelled; job time limits |
 | Request forgery through descriptor addresses | HTTPS only; the host never comes from upstream data |
 | Malicious archive | Own extraction into an empty directory; unsafe entries refused; size limits |
 | Descriptor reads foreign files | `src` stays inside the repository or the download; no environment expansion |
