@@ -1,12 +1,8 @@
 package source
 
 import (
-	"archive/tar"
-	"archive/zip"
-	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -15,6 +11,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/dihedron/autopackager/internal/archive"
 )
 
 // unverified are the folders of a Go archive that its module leaves out; Go compiles
@@ -26,7 +24,7 @@ var unverified = []string{"api", "doc", "misc", "test"}
 // byte-identical in the archive (the module stores go.mod as _go.mod), only the
 // folders of unverified may hold further files, and the archive may only hold plain
 // files and directories, each once, below go/.
-func verifyContent(archive, moduleDir string) error {
+func verifyContent(file, moduleDir string) error {
 	want, err := hashTree(moduleDir)
 	if err != nil {
 		return fmt.Errorf("reading module: %w", err)
@@ -35,7 +33,7 @@ func verifyContent(archive, moduleDir string) error {
 		return fmt.Errorf("module directory %s holds no files", moduleDir)
 	}
 	seen := map[string]bool{}
-	check := func(name string, mode fs.FileMode, content io.Reader) error {
+	check := func(name string, mode fs.FileMode, _ string, content io.Reader) error {
 		clean := strings.TrimSuffix(name, "/")
 		rel, below := strings.CutPrefix(clean, "go/")
 		if clean != "go" && (!below || path.Clean(clean) != clean) {
@@ -67,69 +65,12 @@ func verifyContent(archive, moduleDir string) error {
 		}
 		return nil
 	}
-	walk := walkTarGz
-	if strings.HasSuffix(archive, ".zip") {
-		walk = walkZip
-	}
-	if err := walk(archive, check); err != nil {
-		return err
+	if err := archive.Walk(file, check); err != nil {
+		return fmt.Errorf("checking the archive: %w", err)
 	}
 	for rel := range want {
 		if !seen[rel] {
 			return fmt.Errorf("%s is in the verified module but not in the archive", rel)
-		}
-	}
-	return nil
-}
-
-type visit func(name string, mode fs.FileMode, content io.Reader) error
-
-func walkTarGz(archive string, fn visit) error {
-	f, err := os.Open(archive)
-	if err != nil {
-		return fmt.Errorf("opening archive: %w", err)
-	}
-	defer f.Close()
-	gz, err := gzip.NewReader(f)
-	if err != nil {
-		return fmt.Errorf("reading archive: %w", err)
-	}
-	tr := tar.NewReader(gz)
-	for {
-		h, err := tr.Next()
-		if errors.Is(err, io.EOF) {
-			return nil
-		}
-		if err != nil {
-			return fmt.Errorf("reading archive: %w", err)
-		}
-		mode := h.FileInfo().Mode()
-		if h.Typeflag == tar.TypeLink { // reported as regular by FileInfo
-			mode = fs.ModeIrregular
-		}
-		if err := fn(h.Name, mode, tr); err != nil {
-			return err
-		}
-	}
-}
-
-func walkZip(archive string, fn visit) error {
-	z, err := zip.OpenReader(archive)
-	if err != nil {
-		return fmt.Errorf("reading archive: %w", err)
-	}
-	defer z.Close()
-	for _, e := range z.File {
-		r, err := e.Open()
-		if err != nil {
-			return fmt.Errorf("reading %s: %w", e.Name, err)
-		}
-		err = fn(e.Name, e.Mode(), r)
-		if cerr := r.Close(); err == nil {
-			err = cerr
-		}
-		if err != nil {
-			return err
 		}
 	}
 	return nil

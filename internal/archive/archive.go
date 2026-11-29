@@ -28,16 +28,9 @@ var maxBytes int64 = 8 << 30 // total unpacked size
 // Extract unpacks a .tar.gz, .tgz, .tar.xz, .txz or .zip into the new directory dir. It accepts
 // only directories, plain files and symbolic links resolving inside dir.
 func Extract(archive, dir string) error {
-	var walk func(string, visit) error
-	switch {
-	case strings.HasSuffix(archive, ".tar.gz"), strings.HasSuffix(archive, ".tgz"):
-		walk = walkTarGz
-	case strings.HasSuffix(archive, ".tar.xz"), strings.HasSuffix(archive, ".txz"):
-		walk = walkTarXz
-	case strings.HasSuffix(archive, ".zip"):
-		walk = walkZip
-	default:
-		return fmt.Errorf("%s: unsupported archive type", filepath.Base(archive))
+	walk, err := walker(archive)
+	if err != nil {
+		return err
 	}
 	if err := os.Mkdir(dir, 0o755); err != nil {
 		return fmt.Errorf("creating %s: %w", dir, err)
@@ -102,18 +95,42 @@ func Extract(archive, dir string) error {
 	return nil
 }
 
-type visit func(name string, mode fs.FileMode, link string, content io.Reader) error
+// Visit is called for one entry of an archive; link is the target of a symbolic link.
+// content is valid during the call only.
+type Visit func(name string, mode fs.FileMode, link string, content io.Reader) error
 
-func walkTarGz(archive string, fn visit) error {
+// Walk calls fn for every entry of the archive, in its order, without unpacking it.
+func Walk(archive string, fn Visit) error {
+	walk, err := walker(archive)
+	if err != nil {
+		return err
+	}
+	return walk(archive, fn)
+}
+
+// walker picks the reader of an archive by its name.
+func walker(archive string) (func(string, Visit) error, error) {
+	switch {
+	case strings.HasSuffix(archive, ".tar.gz"), strings.HasSuffix(archive, ".tgz"):
+		return walkTarGz, nil
+	case strings.HasSuffix(archive, ".tar.xz"), strings.HasSuffix(archive, ".txz"):
+		return walkTarXz, nil
+	case strings.HasSuffix(archive, ".zip"):
+		return walkZip, nil
+	}
+	return nil, fmt.Errorf("%s: unsupported archive type", filepath.Base(archive))
+}
+
+func walkTarGz(archive string, fn Visit) error {
 	return walkTar(archive, func(r io.Reader) (io.Reader, error) { return gzip.NewReader(r) }, fn)
 }
 
-func walkTarXz(archive string, fn visit) error {
+func walkTarXz(archive string, fn Visit) error {
 	// the decoder refuses a dictionary larger than maxDictionary
 	return walkTar(archive, func(r io.Reader) (io.Reader, error) { return xz.NewReader(r, maxDictionary) }, fn)
 }
 
-func walkTar(archive string, decompress func(io.Reader) (io.Reader, error), fn visit) error {
+func walkTar(archive string, decompress func(io.Reader) (io.Reader, error), fn Visit) error {
 	f, err := os.Open(archive)
 	if err != nil {
 		return err
@@ -145,7 +162,7 @@ func walkTar(archive string, decompress func(io.Reader) (io.Reader, error), fn v
 	}
 }
 
-func walkZip(archive string, fn visit) error {
+func walkZip(archive string, fn Visit) error {
 	z, err := zip.OpenReader(archive)
 	if err != nil {
 		return err
@@ -159,7 +176,7 @@ func walkZip(archive string, fn visit) error {
 	return nil
 }
 
-func zipEntry(e *zip.File, fn visit) (err error) {
+func zipEntry(e *zip.File, fn Visit) (err error) {
 	r, err := e.Open()
 	if err != nil {
 		return err
