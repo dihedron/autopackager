@@ -155,7 +155,8 @@ func (w *Web) release(ctx context.Context, v version.Version, omit []Target, min
 func (w *Web) ready(ctx context.Context, url string, minAge time.Duration) error {
 	resp, err := request(ctx, w.Client, http.MethodHead, url)
 	var status statusError
-	if errors.As(err, &status) && (status.code == http.StatusNotFound || status.code == http.StatusGone) {
+	// S3 and CloudFront answer 403 for a missing file
+	if errors.As(err, &status) && slices.Contains([]int{http.StatusForbidden, http.StatusNotFound, http.StatusGone}, status.code) {
 		return fmt.Errorf("%w: %w", errNotReady, err)
 	}
 	if err != nil {

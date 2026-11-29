@@ -60,7 +60,8 @@ Validation:
 - Latest version: matches of `version` that are dotted numbers (SPEC-001 §5), tried from
   the highest down. With `series`, folders are read from the highest series down.
 - Every wanted download and verification file is asked with `HEAD`. A version with a
-  file answering 404 or 410 is skipped with a warning; any other failure is an error.
+  file answering 403, 404 or 410 is skipped with a warning (S3 answers 403 for a missing
+  file); any other failure is an error.
   At most 10 versions are tried, and none ready is an error.
 - With `minAge` above 0, a version with a file younger than it is skipped the same way;
   a missing or unreadable `Last-Modified` is an error.

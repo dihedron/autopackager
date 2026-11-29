@@ -27,7 +27,7 @@ Only the highest version is marked *latest* on GitHub, and a release notes what 
 | :--- | :--- |
 | `signing secrets missing` | The keys are not uploaded to `release`, or the caller lacks `secrets: inherit` |
 | the build is refused by the environment | The run is not on `main` |
-| `version skipped` | `web` source: a file of that version is missing or younger than `minAge`; the previous version is tried |
+| `version skipped` | `web` source: a file of that version is missing (HTTP 403, 404 or 410) or younger than `minAge`; the previous version is tried |
 | `no release ready to be packaged` | `web` source: check the patterns and addresses against the page |
 | `signature ...` | The signature does not match the key file. Check whether upstream changed or renewed its key, through another channel, before updating the file |
 | `release ... has no asset` | Upstream has not uploaded every file yet; the next run retries. If it never will, use `version` and `omit` |

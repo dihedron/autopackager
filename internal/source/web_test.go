@@ -2,6 +2,7 @@ package source
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha512"
 	"encoding/hex"
@@ -28,6 +29,7 @@ type webServer struct {
 	files    map[string][]byte
 	modified map[string]string
 	broken   string // path answering 500
+	absent   int    // status of a missing file; 404 if unset
 }
 
 func newWebServer(t *testing.T) *webServer {
@@ -39,7 +41,7 @@ func newWebServer(t *testing.T) *webServer {
 		}
 		b, ok := w.files[r.URL.Path]
 		if !ok {
-			http.NotFound(rw, r)
+			rw.WriteHeader(cmp.Or(w.absent, http.StatusNotFound))
 			return
 		}
 		date, set := w.modified[r.URL.Path]
@@ -146,6 +148,22 @@ func TestWebLatest(t *testing.T) {
 	w.index("/zk/", "other/")
 	if _, err := latest(""); err == nil {
 		t.Error("empty index accepted")
+	}
+}
+
+// S3 and CloudFront answer 403 for a file that is not there.
+func TestWebForbiddenIsMissing(t *testing.T) {
+	w := newWebServer(t)
+	w.absent = http.StatusForbidden
+	w.release("3.9.7", []byte("current"))
+	w.index("/zk/", "zookeeper-3.9.7/", "zookeeper-3.10.0/")
+	s := w.source(t, ".", checksums, "")
+	if r, err := s.Latest(context.Background()); err != nil || r.Version.String() != "3.9.7" {
+		t.Fatal(r.Version, err)
+	}
+	w.index("/zk/", "zookeeper-3.10.0/")
+	if _, err := s.Latest(context.Background()); err == nil {
+		t.Error("everything forbidden, yet no error")
 	}
 }
 
