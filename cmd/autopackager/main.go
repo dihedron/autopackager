@@ -3,16 +3,20 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
+	"maps"
 	"os"
 	"os/exec"
 	"os/signal"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 
 	flags "github.com/jessevdk/go-flags"
@@ -127,8 +131,17 @@ func (c *showCmd) Execute([]string) error {
 		return err
 	}
 	fmt.Printf("%s %s\n", d.Package.Name, rel.Version)
-	for target, f := range rel.Files {
-		fmt.Printf("  %s/%s: %s\n", target.OS, target.Arch, f.Name)
+	return listFiles(os.Stdout, rel.Files)
+}
+
+// listFiles prints the file of every target, sorted by target.
+func listFiles(w io.Writer, files map[source.Target]source.File) error {
+	for _, t := range slices.SortedFunc(maps.Keys(files), func(a, b source.Target) int {
+		return cmp.Or(strings.Compare(a.OS, b.OS), strings.Compare(a.Arch, b.Arch))
+	}) {
+		if _, err := fmt.Fprintf(w, "  %s/%s: %s\n", t.OS, t.Arch, files[t].Name); err != nil {
+			return fmt.Errorf("listing the files: %w", err)
+		}
 	}
 	return nil
 }
