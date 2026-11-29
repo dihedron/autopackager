@@ -566,7 +566,10 @@ func (r *run) githubChecksums(ask asker, v *values, release string, list []asset
 	digest := false
 	for _, a := range list {
 		if checksums == "" && checksumsRE.MatchString(a.Name) {
-			checksums = strings.ReplaceAll(a.Name, release, "{version}")
+			checksums = a.Name
+			if release != "" { // replacing nothing would put {version} everywhere
+				checksums = strings.ReplaceAll(a.Name, release, "{version}")
+			}
 		}
 		digest = digest || strings.HasPrefix(a.Digest, "sha256:")
 	}

@@ -581,3 +581,14 @@ func TestReplaceKeepsUpgradeCode(t *testing.T) {
 		t.Errorf("new code %q", fresh)
 	}
 }
+
+// SPEC-005 fix 6: a tag without a number leaves the checksums file name as it is.
+func TestChecksumsWithoutVersion(t *testing.T) {
+	var v values
+	var guess string
+	ask := func(_, g, _ string, _ func(string) bool) string { guess = g; return g }
+	(&run{}).githubChecksums(ask, &v, "", []asset{{Name: "checksums.txt"}})
+	if guess != "checksums.txt" {
+		t.Errorf("guess %q", guess)
+	}
+}
