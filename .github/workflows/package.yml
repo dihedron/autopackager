@@ -107,6 +107,10 @@ jobs:
     environment: ${{ inputs.dry-run && 'dry-run' || 'release' }}
     permissions:
       contents: read
+    # one output per matrix leg: later jobs can replace artifacts, not these
+    outputs:
+      sums_amd64: ${{ steps.build.outputs.sums_amd64 }}
+      sums_arm64: ${{ steps.build.outputs.sums_arm64 }}
     strategy:
       fail-fast: true
       matrix:
@@ -119,6 +123,7 @@ jobs:
       - *go
       - *build_cli
       - name: Download, verify, package and sign
+        id: build
         env:
           GH_TOKEN: ${{ github.token }} # the github source reads releases through gh
           VERSION: ${{ fromJSON(needs.plan.outputs.plan).version }}
@@ -149,6 +154,7 @@ jobs:
             "$RUNNER_TEMP/autopackager" release build "${args[@]}" --output "$RUNNER_TEMP/out/dist"
           set +f
           cp keys/*.pub "$RUNNER_TEMP/out/keys/"
+          (cd "$RUNNER_TEMP/out/dist" && echo "sums_$ARCH<<SUMS" && sha256sum -- * && echo SUMS) >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: packages-${{ matrix.arch }}
@@ -163,6 +169,8 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+    env:
+      SUMS: ${{ needs.build.outputs[format('sums_{0}', matrix.arch)] }}
     strategy:
       fail-fast: false
       matrix:
@@ -178,6 +186,18 @@ jobs:
         with:
           name: packages-${{ matrix.arch }}
           path: in
+      - &check_packages
+        name: Check the packages are the ones that were built
+        shell: bash
+        run: |
+          set -euo pipefail
+          list=$(grep . <<<"$SUMS") || { echo "the build reported no checksums" >&2; exit 1; }
+          cd in/dist
+          sha256sum -c --strict - <<<"$list"
+          if [ "$(find . -mindepth 1 | wc -l)" -ne "$(wc -l <<<"$list")" ]; then
+            echo "there are files the build did not report" >&2
+            exit 1
+          fi
       - name: Fetch the MSI of the latest release, to test the upgrade
         if: matrix.os == 'windows' && fromJSON(needs.plan.outputs.plan).latest
         shell: bash
@@ -219,6 +239,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: release
+    env:
+      SUMS: |
+        ${{ needs.build.outputs.sums_amd64 }}
+        ${{ needs.build.outputs.sums_arm64 }}
     permissions:
       contents: write
       id-token: write
@@ -235,6 +259,7 @@ jobs:
           path: in
           pattern: packages-*
           merge-multiple: true
+      - *check_packages
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: in/dist/*

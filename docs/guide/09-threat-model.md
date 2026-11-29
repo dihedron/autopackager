@@ -13,6 +13,7 @@ token of each packaging repository; autopackager itself, which every consumer ru
 | Malicious archive | Own extraction into an empty directory; unsafe entries refused; size limits |
 | Descriptor reads foreign files | `src` stays inside the repository or the download; no environment expansion |
 | Upstream binary steals keys | Tests run without secrets, in containers without network |
+| Upstream binary replaces stored packages | Checked against checksums in the build job outputs before testing and signing |
 | Signing keys leaked | Protected environment; private temporary files; never logged |
 | autopackager or an action compromised | Pinned SHAs; secret and vulnerability scans |
 | Over-privileged token | No permissions by default; write access only to publish |

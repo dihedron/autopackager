@@ -196,7 +196,8 @@ Jobs: **plan** (read only), **build** (matrix per architecture: download, verify
 package, sign), **test** (`release test` per architecture and operating system, on native
 runners that never receive a secret, so upstream binaries never run where private keys
 are), **publish** (attest, draft, upload, count, make public; only from `main`, on a schedule
-or manual run, never on a dry run). Signing
+or manual run, never on a dry run). **test** and **publish** first check the downloaded
+packages against the SHA-256 list each **build** job puts in its outputs. Signing
 secrets `GPG_PRIVATE_KEY`, `GPG_PASSPHRASE`, `APK_PRIVATE_KEY` live in the consumer's
 `release` environment, restricted to `main`, one set of keys per repository. Public keys are
 `keys/<package name>.gpg.pub` and `keys/<package name>.rsa.pub`; the latter is also the apk
@@ -241,6 +242,7 @@ token of each consumer repository; autopackager itself, which every consumer run
 | T4 | Malicious archive: path traversal, absolute paths, escaping links, device files, bombs | Own extraction into an empty directory through `os.Root`; reject such entries; limits on size and file count; drop setuid and setgid bits; accepted types are `tar.gz`, `tar.xz` and `zip`, and the xz decoder (`github.com/xi2/xz`) refuses dictionaries over 128 MiB |
 | T5 | Descriptor reads files outside its sources (e.g. runner files into a package) | `src` must resolve inside the repository or the extracted tree, symlinks included; nFPM environment expansion is not applied to descriptor values |
 | T6 | Upstream binary steals the signing keys during the installation test | The test job has no secrets; its containers get only the package and **public** keys, and no network (prerequisites are installed in a prepared image) |
+| T22 | A program run by a test job replaces stored packages before they are signed | Checked against the checksums in the build job outputs, which later jobs cannot change |
 | T7 | Signing keys leaked | Protected environment; keys written to a mode 0700 temporary directory and removed; never logged; pull requests get no secrets; dry runs use throwaway keys |
 | T8 | Compromise of autopackager or of an action spreads to all consumers | Consumers pin a commit SHA; third-party actions pinned by SHA; branch protection on autopackager; `govulncheck` and secret scan in CI |
 | T9 | Over-privileged token | `permissions: {}` by default; write access only in publish |
