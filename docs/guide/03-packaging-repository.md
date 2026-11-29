@@ -3,7 +3,7 @@
 1. Create the repository, name it `autopackager-NAME`, and in its clone run:
 
     ```bash
-    $> autopackager repository init --interactive   # or --upstream OWNER/NAME
+    $> autopackager repository init --interactive   # or --upstream github:OWNER/NAME
     ```
 
 2. Check the files and try a build:
@@ -15,7 +15,8 @@
     ```
 
 3. Commit, push, and run the workflow once as a dry run.
-4. Create and upload the signing keys (see *Signing keys*), unless done in step 1.
+4. Create and upload the signing keys (see *Signing keys*), unless done in step 1
+   with `--with-keys`.
 
 ## What `repository init` writes
 
@@ -29,9 +30,15 @@ Without `--interactive` every value it cannot find is written as a placeholder, 
 fail until all are filled in.
 
 With `--interactive` it asks for each value, proposing the guess as the default, shows the
-files and asks before writing them. It then offers to generate the signing keys, publish
-the public ones and upload the private ones, one confirmation each, default no. Existing
-files are overwritten only with `--replace`, existing keys never.
+files and asks before writing them. Existing files are overwritten only with `--replace`.
+
+`--with-keys` implies `--interactive`. After writing the files it asks for a new key
+directory and generates the signing keys there, then asks to publish the public ones and to
+upload the private ones, default no. Existing keys are never replaced. Without this option
+the command does not touch keys.
+
+`--upstream` says where the releases come from: `github:OWNER/NAME` or `golang`. Without
+it the command guesses from the directory name.
 
 ## The workflow
 

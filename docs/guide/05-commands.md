@@ -48,11 +48,12 @@ them in the packaging repository. `--help` works everywhere.
 `autopackager repository init`
 
 :   Writes `autopackage.yaml` (`--file`) and `.github/workflows/package.yml` in the current
-    directory, plus `etc/google-golang.sh` for `golang`. Takes `--upstream OWNER/NAME` (or
-    `golang`; default: guessed from a directory named `autopackager-NAME`), `--pin SHA`
-    (the commit of autopackager the workflow calls; default: the one the binary was built
-    from), `--replace` to overwrite existing files and `--interactive`. See *Setting up a
-    packaging repository*.
+    directory, plus `etc/google-golang.sh` for `golang`. Takes `--upstream TYPE[:SPEC]`
+    (`github:OWNER/NAME` or `golang`; default: guessed from a directory named
+    `autopackager-NAME`), `--pin SHA` (the commit of autopackager the workflow calls;
+    default: the one the binary was built from), `--replace` to overwrite existing files,
+    `--interactive` to be asked each value and `--with-keys`, which implies `--interactive`
+    and also sets up the signing keys. See *Setting up a packaging repository*.
 
 ## Key
 

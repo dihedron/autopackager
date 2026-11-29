@@ -11,7 +11,7 @@ asked, sets up the signing keys. It replaces the never built `repo init` of SPEC
 ## 2. Behaviour
 
 ```
-autopackager repository init [--interactive] [--upstream OWNER/NAME|golang]
+autopackager repository init [--interactive] [--with-keys] [--upstream TYPE[:SPEC]]
                              [--pin SHA] [--file autopackage.yaml] [--replace]
 ```
 
@@ -20,7 +20,7 @@ autopackager repository init [--interactive] [--upstream OWNER/NAME|golang]
   which the package contents name, if that file is missing.
 - Both modes retrieve what they can (directory, git, `gh`, the downloaded archive).
 - Guesses (used as values without `--interactive`, proposed as defaults with it):
-  - name: directory name without the `autopackager-` prefix; upstream: `NAME/NAME`, or
+  - name: directory name without the `autopackager-` prefix; upstream: `github:NAME/NAME`, or
     `golang` for the name `golang`; `--upstream` overrides;
   - maintainer: git `user.name` and `user.email`;
   - from `gh`: description, license, homepage, vendor; from the latest release: tag
@@ -45,11 +45,26 @@ autopackager repository init [--interactive] [--upstream OWNER/NAME|golang]
   they are filled; GitHub refuses the workflow pin placeholder.
 - With `--interactive`: asks every value, proposing the guess as the default in brackets
   (Enter keeps it; no default when unknown). An empty or invalid answer is asked again.
-  Shows the files and asks to write them. End of input writes nothing. Then asks, one
-  confirmation each: generate keys (directory, default `~/autopackager-keys/NAME`),
-  publish the public keys, upload the private ones (existing `keys.Generate`, `Publish`,
-  `Upload`; default no; remind to commit and push the public keys before uploading). A
-  failing key step keeps the files and prints the remaining commands.
+  Shows the files and asks to write them. End of input writes nothing. Keys are not
+  mentioned.
+- `--with-keys` implies `--interactive`. After the files are written it asks the key
+  directory (default `~/autopackager-keys/NAME`) and generates the keys, then asks to
+  publish the public keys and to upload the private ones (existing `keys.Generate`,
+  `Publish`, `Upload`; default no; remind to commit and push the public keys before
+  uploading). A failing key step keeps the files and says how to finish.
+
+### `--upstream`
+
+| Value | Meaning |
+|---|---|
+| `github:OWNER/NAME` | releases of a GitHub repository |
+| `golang` | the Go distribution; takes no spec |
+| `gitlab:OWNER/NAME` | planned: refused as not supported yet |
+| `web:<address of the releases page>` | possible later: refused as not supported yet |
+| anything else | refused, naming the accepted forms |
+
+The interactive question takes the same syntax. The descriptor format does not depend on
+it.
 
 ## 3. Threat model
 
@@ -60,7 +75,7 @@ autopackager repository init [--interactive] [--upstream OWNER/NAME|golang]
 | I3 | Hostile archive | Existing verified download and safe extraction into a temporary directory |
 | I4 | Wrong upstream guessed (`NAME/NAME` squatted) | Upstream printed prominently; interactive confirms it; the user reviews the files before commit |
 | I5 | Overwriting a repository's files, including through symlinks | Refused without `--replace`; replace the directory entry, never follow a link |
-| I6 | Keys created or uploaded unnoticed | Only interactive, each step confirmed, default no; existing safeguards of `keys` |
+| I6 | Keys created or uploaded unnoticed | Keys are touched only with `--with-keys`; publish and upload confirmed, default no; existing safeguards of `keys` |
 
 ## 4. Acceptance criteria
 
@@ -70,7 +85,8 @@ autopackager repository init [--interactive] [--upstream OWNER/NAME|golang]
    unreachable upstream give both files with the matching placeholders; such a descriptor
    fails `descriptor validate`. Existing files fail with nothing written.
 3. Interactive: guesses are the defaults, scripted answers override them, invalid answers
-   are asked again, end of input writes nothing; key steps run only after "y", in order.
+   are asked again, end of input writes nothing. Without `--with-keys` no key step runs;
+   with it the keys are generated, and published and uploaded only after "y", in order.
 4. Hostile metadata and names never yield injected keys: the output is valid YAML and
    either passes validation or fails only on placeholders (fuzz).
 5. Real run for gitleaks in an empty directory: `release build` and `release test` pass.
@@ -78,4 +94,4 @@ autopackager repository init [--interactive] [--upstream OWNER/NAME|golang]
 ## 5. Not included
 
 GitLab (SPEC-004), generating README or `.gitignore`, upstream sources other than
-GitHub and golang, creating the GitHub repository.
+GitHub and golang (see the backlog), creating the GitHub repository.

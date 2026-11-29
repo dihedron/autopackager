@@ -383,14 +383,15 @@ func interactive(o *Options, answers map[string][]string) *recorder {
 // AC3
 func TestInteractive(t *testing.T) {
 	o := options(t, "autopackager-gitleaks")
+	o.WithKeys = true
 	r := interactive(&o, map[string][]string{
-		"Description":           {"My own words"},
-		"Package name":          {"Not Valid", "leaks"},
-		"Write these files":     {"y"},
-		"Generate signing keys": {"y"},
-		"New key directory":     {"~/autopackager-keys/leaks"},
-		"Publish the public":    {"y"},
-		"Upload the private":    {"y"},
+		"Description":        {"My own words"},
+		"Package name":       {"Not Valid", "leaks"},
+		"Upstream":           {"gitleaks/gitleaks", "gitlab:g/p", ""},
+		"Write these files":  {"y"},
+		"New key directory":  {"~/autopackager-keys/leaks"},
+		"Publish the public": {"y"},
+		"Upload the private": {"y"},
 	})
 	if _, err := Run(context.Background(), o); err != nil {
 		t.Fatal(err, o.Out)
@@ -411,24 +412,53 @@ func TestInteractive(t *testing.T) {
 	}
 }
 
-// AC3: nothing is done without "y", and end of input writes nothing
+// AC3, I6: keys are touched only when asked for, and published or uploaded only on "y"
 func TestInteractiveDeclines(t *testing.T) {
-	o := options(t, "autopackager-gitleaks")
-	r := interactive(&o, map[string][]string{"Write these files": {"y"}})
-	if _, err := Run(context.Background(), o); err != nil {
-		t.Fatal(err)
-	}
-	if len(r.calls) != 0 {
-		t.Error(r.calls)
+	for _, withKeys := range []bool{false, true} {
+		o := options(t, "autopackager-gitleaks")
+		o.WithKeys = withKeys
+		r := interactive(&o, map[string][]string{"Write these files": {"y"}})
+		if _, err := Run(context.Background(), o); err != nil {
+			t.Fatal(err)
+		}
+		var want []string
+		if withKeys {
+			want = []string{"generate /home/x/autopackager-keys/gitleaks"}
+		}
+		if !slices.Equal(r.calls, want) {
+			t.Error(withKeys, r.calls)
+		}
+		if asked := strings.Contains(o.Out.(*bytes.Buffer).String(), "New key directory"); asked != withKeys {
+			t.Error(withKeys, o.Out)
+		}
 	}
 	for _, answers := range []map[string][]string{{"Description": {"EOF"}}, {"Write these files": {"n"}}} {
 		o := options(t, "autopackager-gitleaks")
-		interactive(&o, answers)
+		o.WithKeys = true
+		r := interactive(&o, answers)
 		if _, err := Run(context.Background(), o); err == nil {
 			t.Error("accepted", answers)
 		}
-		if entries, _ := os.ReadDir(o.Dir); len(entries) != 0 {
-			t.Error("written", entries)
+		if entries, _ := os.ReadDir(o.Dir); len(entries) != 0 || len(r.calls) != 0 {
+			t.Error("written", entries, r.calls)
+		}
+	}
+}
+
+func TestParseUpstream(t *testing.T) {
+	for in, want := range map[string]string{"golang": "golang", "github:gitleaks/gitleaks": "gitleaks/gitleaks"} {
+		if got, err := ParseUpstream(in); err != nil || got != want {
+			t.Error(in, got, err)
+		}
+	}
+	for in, message := range map[string]string{
+		"": "expected", "gitleaks/gitleaks": "expected", "golang:x": "expected", "golang:": "expected",
+		"github": "expected", "github:": "expected", "github:o": "expected", "github:golang": "expected",
+		"GitHub:o/n": "expected", "nexus:x": "expected",
+		"gitlab:g/p": "not supported yet", "web:https://example.com/releases": "not supported yet",
+	} {
+		if got, err := ParseUpstream(in); err == nil || !strings.Contains(err.Error(), message) {
+			t.Error(in, got, err)
 		}
 	}
 }
@@ -479,7 +509,7 @@ func FuzzHostileMetadata(f *testing.F) {
 			t.Skip()
 		}
 		o := Options{Dir: filepath.Join(t.TempDir(), dir), File: "autopackage.yaml", Pin: pin,
-			GitName: gitName, GitEmail: email, Upstream: "gitleaks/gitleaks", Out: &bytes.Buffer{},
+			GitName: gitName, GitEmail: email, Upstream: "github:gitleaks/gitleaks", Out: &bytes.Buffer{},
 			GH: fakeGH(description, []string{asset, "checksums.txt"}),
 			Source: func(*descriptor.Descriptor) source.Source {
 				return fakeSource{files: map[string]string{"gitleaks": elf}}

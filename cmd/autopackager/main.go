@@ -274,8 +274,9 @@ func (c *keyUploadCmd) Execute([]string) error {
 
 type repositoryInitCmd struct {
 	common
-	Interactive bool   `long:"interactive" description:"Ask for every value, then offer to set up the signing keys"`
-	Upstream    string `long:"upstream" value-name:"OWNER/NAME" description:"Upstream repository on GitHub, or golang (default: guessed from the directory name)"`
+	Interactive bool   `long:"interactive" description:"Ask for every value"`
+	WithKeys    bool   `long:"with-keys" description:"Also set up the signing keys; implies --interactive"`
+	Upstream    string `long:"upstream" value-name:"TYPE[:SPEC]" description:"Where the releases come from: github:OWNER/NAME or golang (default: guessed from the directory name)"`
 	Pin         string `long:"pin" value-name:"SHA" description:"Commit of autopackager the workflow calls (default: the one this binary was built from)"`
 	Replace     bool   `long:"replace" description:"Overwrite existing files"`
 }
@@ -286,13 +287,15 @@ var (
 )
 
 func (c *repositoryInitCmd) Execute([]string) error {
-	if c.Upstream != "" && c.Upstream != "golang" && !descriptor.ValidRepo(c.Upstream) {
-		return fmt.Errorf("--upstream %q: expected OWNER/NAME or golang", c.Upstream)
+	if c.Upstream != "" {
+		if _, err := scaffold.ParseUpstream(c.Upstream); err != nil {
+			return fmt.Errorf("--upstream: %w", err)
+		}
 	}
 	if c.Pin != "" && !commitRE.MatchString(c.Pin) {
 		return fmt.Errorf("--pin %q: expected a full commit SHA", c.Pin)
 	}
-	o := scaffold.Options{Dir: ".", File: c.File, Upstream: c.Upstream, Pin: c.Pin, Replace: c.Replace,
+	o := scaffold.Options{Dir: ".", File: c.File, Upstream: c.Upstream, Pin: c.Pin, Replace: c.Replace, WithKeys: c.WithKeys,
 		GitName: gitConfig("user.name"), GitEmail: gitConfig("user.email"),
 		GH: release.RunGH, Source: source.New, Out: os.Stdout, Keys: keySetup{}}
 	if o.Pin == "" && commitRE.MatchString(metadata.Commit) {
@@ -301,7 +304,7 @@ func (c *repositoryInitCmd) Execute([]string) error {
 			o.PinVersion = "v" + metadata.Version
 		}
 	}
-	if c.Interactive {
+	if c.Interactive || c.WithKeys {
 		o.In = os.Stdin
 		signal.Reset(os.Interrupt) // Ctrl-C must end a waiting prompt
 		home, err := os.UserHomeDir()
@@ -324,7 +327,7 @@ func (c *repositoryInitCmd) Execute([]string) error {
   autopackager descriptor validate
   autopackager release build --arch amd64
   commit and push, then run the "package" workflow with dry_run`)
-	if !c.Interactive {
+	if !c.WithKeys {
 		fmt.Println(`  autopackager key generate --out DIR, then key publish and key upload --from DIR`)
 	}
 	return nil

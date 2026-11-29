@@ -40,7 +40,7 @@ const (
 
 var shaRE = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
-// Keys is the key setup offered at the end of an interactive run.
+// Keys is the key setup that may end an interactive run.
 type Keys interface {
 	Generate(dir, name, maintainer string) error
 	Publish(from, repo, name string) error
@@ -51,7 +51,7 @@ type Keys interface {
 type Options struct {
 	Dir      string // packaging repository
 	File     string // descriptor, relative to Dir
-	Upstream string // "owner/name" or "golang"; guessed from the directory name if empty
+	Upstream string // as ParseUpstream accepts it; guessed from the directory name if empty
 	Pin      string // commit of autopackager the workflow calls, if known
 	// PinVersion is the release of Pin, written as a comment.
 	PinVersion string
@@ -61,10 +61,11 @@ type Options struct {
 	GH                func(ctx context.Context, args ...string) ([]byte, error)
 	Source            func(*descriptor.Descriptor) source.Source
 
-	In   io.Reader // nil: not interactive
-	Out  io.Writer
-	Keys Keys   // used only when interactive
-	Home string // where the key directory is proposed
+	In       io.Reader // nil: not interactive
+	Out      io.Writer
+	WithKeys bool // set up the signing keys at the end; interactive only
+	Keys     Keys
+	Home     string // where the key directory is proposed
 }
 
 // Result lists what was written and what is left to fill in.
@@ -152,6 +153,20 @@ func pattern_(allowed, required []string) func(string) bool {
 	return func(s string) bool { return descriptor.ValidTemplate(s, allowed, required) }
 }
 
+// ParseUpstream reads TYPE[:SPEC] and returns "golang" or the GitHub "owner/name".
+func ParseUpstream(s string) (string, error) {
+	kind, spec, found := strings.Cut(s, ":")
+	switch {
+	case s == "golang":
+		return s, nil
+	case kind == "github" && descriptor.ValidRepo(spec):
+		return spec, nil
+	case found && (kind == "gitlab" || kind == "web"):
+		return "", fmt.Errorf("upstream %q: %s is not supported yet", s, kind)
+	}
+	return "", fmt.Errorf("upstream %q: expected github:OWNER/NAME or golang", s)
+}
+
 // Run generates the files of a packaging repository in o.Dir.
 func Run(ctx context.Context, o Options) (Result, error) {
 	r := &run{Options: o}
@@ -209,7 +224,7 @@ func Run(ctx context.Context, o Options) (Result, error) {
 		}
 		result.Files = append(result.Files, name)
 	}
-	if o.In != nil {
+	if o.In != nil && o.WithKeys {
 		return result, r.keys(ctx, v)
 	}
 	return result, nil
@@ -299,10 +314,13 @@ func (r *run) collect(ctx context.Context) (values, error) {
 		upstream = "golang"
 	}
 	if upstream == "" && descriptor.ValidPackageName(name) {
-		upstream = name + "/" + name
+		upstream = "github:" + name + "/" + name
 	}
-	upstream = ask(`Upstream ("owner/name" on GitHub, or golang)`, upstream, "<upstream repository>",
-		func(s string) bool { return s == "golang" || descriptor.ValidRepo(s) })
+	upstream = ask("Upstream (github:OWNER/NAME or golang)", upstream, "<upstream repository>",
+		func(s string) bool { _, err := ParseUpstream(s); return err == nil })
+	if repo, parseErr := ParseUpstream(upstream); parseErr == nil {
+		upstream = repo
+	}
 	v.Golang = upstream == "golang"
 	if v.Golang {
 		name = "google-golang"
@@ -609,32 +627,25 @@ func (r *run) render(v values) (map[string][]byte, error) {
 	return out, nil
 }
 
-// keys offers the three key steps, each only on "y".
+// keys generates the signing keys, then publishes and uploads them, each only on "y".
 func (r *run) keys(ctx context.Context, v values) error {
 	remaining := func(err error) error {
 		fmt.Fprintf(r.Out, "The files are written. Finish with \"autopackager key generate|publish|upload\".\n")
 		return err
 	}
 	suggested := filepath.Join(r.Home, "autopackager-keys", v.Name)
-	ok, err := r.yes("Generate signing keys now?")
+	dir, err := r.ask("New key directory, outside git work trees", suggested, "", text)
 	if err != nil {
 		return remaining(err)
 	}
-	var dir string
-	if ok {
-		if dir, err = r.ask("New key directory, outside git work trees", suggested, "", text); err != nil {
-			return remaining(err)
-		}
-		if rest, ok := strings.CutPrefix(dir, "~/"); ok { // no shell expands it here
-			dir = filepath.Join(r.Home, rest)
-		}
-		if err := r.Keys.Generate(dir, v.Name, v.Maintainer); err != nil {
-			return remaining(fmt.Errorf("generating the keys: %w", err))
-		}
-	} else {
-		return remaining(nil)
+	if rest, ok := strings.CutPrefix(dir, "~/"); ok { // no shell expands it here
+		dir = filepath.Join(r.Home, rest)
 	}
-	if ok, err = r.yes("Publish the public keys to keys/?"); err != nil {
+	if err := r.Keys.Generate(dir, v.Name, v.Maintainer); err != nil {
+		return remaining(fmt.Errorf("generating the keys: %w", err))
+	}
+	ok, err := r.yes("Publish the public keys to keys/?")
+	if err != nil {
 		return remaining(err)
 	}
 	if ok {

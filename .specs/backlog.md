@@ -23,6 +23,17 @@ protected variables for the signing keys and build provenance map to GitLab; whi
 that call `gh` need a GitLab equivalent (release listing and publishing, `key upload`).
 SPEC-001 lists non-GitHub CI as a non-goal until then.
 
+## More upstream sources
+
+`repository init --upstream TYPE[:SPEC]` and the descriptor accept GitHub and golang only.
+
+- `gitlab:OWNER/NAME` (planned): releases are listed at a different address. To decide:
+  self-hosted instances, authentication, how downloads are verified.
+- `web:<address of the releases page>` (possible): how versions, assets and checksums are
+  found and verified on an arbitrary page.
+- Nexus OSS repositories (possible): which repository formats, and how versions are listed
+  and verified.
+
 ## Templates for repository files (from SPEC-001)
 
 Files that a packaging repository adds to the downloaded ones stay in that repository.

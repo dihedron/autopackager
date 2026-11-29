@@ -63,8 +63,9 @@ Windows it installs the MSI on the machine itself: use a disposable one.
 In the clone of a new repository named `autopackager-NAME`:
 
 ```bash
-$> autopackager repository init --interactive   # asks each value, offers the key setup
-$> autopackager repository init --upstream OWNER/NAME   # writes files; fill the <placeholders>
+$> autopackager repository init --interactive   # asks each value
+$> autopackager repository init --with-keys     # the same, then sets up the signing keys
+$> autopackager repository init --upstream github:OWNER/NAME   # writes files; fill the <placeholders>
 ```
 
 Then check the files, which hold guesses, as described below.

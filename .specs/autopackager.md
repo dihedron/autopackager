@@ -38,7 +38,7 @@ autopackager release plan    [--version V [--omit OS/ARCH]...] [--revision N] [-
 autopackager release build   --arch A --version V [--revision N] [--output dist]
 autopackager release test    --arch A --version V [--revision N] [--dir dist] [--keys keys] [--previous FILE]
 autopackager release publish --version V [--revision N] [--omit OS/ARCH]... --dir dist
-autopackager repository init [--interactive] [--upstream OWNER/NAME|golang] [--pin SHA] [--replace]
+autopackager repository init [--interactive] [--with-keys] [--upstream TYPE[:SPEC]] [--pin SHA] [--replace]
 autopackager key generate    --out DIR
 autopackager key publish     --from DIR [--replace]
 autopackager key upload      --from DIR [--replace] [--yes]
@@ -221,7 +221,7 @@ name from the descriptor, and never commit or push.
 | `key publish --from DIR` | Writes the two public keys to `keys/` (they are also attached to every release). No keyserver upload |
 | `key upload --from DIR` | Creates the `release` environment restricted to `main` and sets `GPG_PRIVATE_KEY`, `GPG_PASSPHRASE`, `APK_PRIVATE_KEY` through `gh`, values on standard input only. Shows the target repository and asks for confirmation (`--yes` to skip) |
 | `key show` | Fingerprints and expiry of the public keys; whether the environment and the three secrets exist. GitHub cannot return secret values, so a match is proven only by a signed build |
-| `repository init` | First setup: writes the descriptor and the workflow, optionally runs the three key steps (SPEC-003, `repository-init.md`) |
+| `repository init` | First setup: writes the descriptor and the workflow; with `--with-keys` also runs the three key steps (SPEC-003, `repository-init.md`) |
 
 Existing key files and secrets are replaced only with `--replace` (rotation). After upload
 the user moves `DIR` to offline storage or deletes it; the command says so and does not
