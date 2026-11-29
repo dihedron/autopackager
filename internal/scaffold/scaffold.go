@@ -24,6 +24,8 @@ import (
 	"strings"
 	"text/template"
 
+	"go.yaml.in/yaml/v3"
+
 	"github.com/dihedron/autopackager/internal/archive"
 	"github.com/dihedron/autopackager/internal/descriptor"
 	"github.com/dihedron/autopackager/internal/source"
@@ -103,7 +105,8 @@ type values struct {
 
 type run struct {
 	Options
-	in *bufio.Reader
+	in   *bufio.Reader
+	code string // upgrade code of the descriptor being replaced
 }
 
 // ask returns the value of one field. Without interaction it is the guess, or the
@@ -184,6 +187,10 @@ func Run(ctx context.Context, o Options) (Result, error) {
 	if err := r.writable(o.File, workflow); err != nil {
 		return Result{}, err
 	}
+	var err error
+	if r.code, err = upgradeCode(filepath.Join(o.Dir, o.File)); err != nil {
+		return Result{}, err
+	}
 	v, err := r.collect(ctx)
 	if err != nil {
 		return Result{}, err
@@ -241,6 +248,37 @@ func Run(ctx context.Context, o Options) (Result, error) {
 		return result, r.keys(ctx, v)
 	}
 	return result, nil
+}
+
+// upgradeCode returns the code of an existing descriptor, empty if there is none:
+// changing it would install the next release beside the previous one.
+func upgradeCode(path string) (string, error) {
+	b, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	var document yaml.Node
+	if err == nil {
+		err = yaml.Unmarshal(b, &document)
+	}
+	if err != nil {
+		return "", fmt.Errorf("%s: cannot keep its upgrade_code: %w", path, err)
+	}
+	var old struct {
+		Package struct {
+			MSI struct {
+				Code string `yaml:"upgrade_code"`
+			}
+		}
+	}
+	// YAML of another shape holds no code to keep
+	if err := document.Decode(&old); err != nil {
+		slog.Warn("no upgrade_code found in the replaced file", "path", path, "error", err)
+	}
+	if !descriptor.ValidGUID(old.Package.MSI.Code) {
+		return "", nil
+	}
+	return old.Package.MSI.Code, nil
 }
 
 // writable refuses existing files unless they may be replaced, and directories that
@@ -455,7 +493,9 @@ func (r *run) collect(ctx context.Context) (values, error) {
 			}
 			v.WindowsBinary = ask("Executable inside the Windows archive", binary, "<executable path>", descriptor.ValidPath)
 			v.WindowsLicense = r.askLicense(ask, "License file inside the Windows archive", windowsDir, release, first.Windows)
-			v.UpgradeCode, err = guid(err)
+			if v.UpgradeCode = r.code; v.UpgradeCode == "" {
+				v.UpgradeCode, err = guid(err)
+			}
 		}
 		suggested := v.Command + " --version"
 		v.TestCommand = []string{v.Command, "--version"} // the name may be a placeholder with a space

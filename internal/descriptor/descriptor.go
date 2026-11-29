@@ -196,6 +196,9 @@ func ValidPackageName(s string) bool { return pkgRE.MatchString(s) }
 // ValidName reports whether s can be an architecture or file name.
 func ValidName(s string) bool { return nameRE.MatchString(s) }
 
+// ValidGUID reports whether s can be an MSI upgrade code.
+func ValidGUID(s string) bool { return guidRE.MatchString(s) }
+
 // ValidPath reports whether s can be a content source inside a download.
 func ValidPath(s string) bool {
 	return filepath.IsLocal(s) && !strings.ContainsAny(placeholdersInSource(s, true), `{}[]*?\$`)

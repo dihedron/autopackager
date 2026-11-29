@@ -30,7 +30,8 @@ Without `--interactive` every value it cannot find is written as a placeholder, 
 fail until all are filled in.
 
 With `--interactive` it asks for each value, proposing the guess as the default, shows the
-files and asks before writing them. Existing files are overwritten only with `--replace`.
+files and asks before writing them. Existing files are overwritten only with `--replace`,
+which keeps the `upgrade_code` of the old descriptor.
 
 `--with-keys` implies `--interactive`. After writing the files it asks for a new key
 directory and generates the signing keys there, then asks to publish the public ones and to

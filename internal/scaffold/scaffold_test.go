@@ -543,3 +543,41 @@ var valid = map[string]string{
 	"<linux address>": "https://h/l.tar.gz", "<windows address>": "https://h/w.zip",
 	"<checksums address>": "{url}.sha256", "<signature address>": "{url}.asc", "<key file>": "k.asc",
 }
+
+// SPEC-005 fix 2: Windows ties the versions of a product by the upgrade code.
+func TestReplaceKeepsUpgradeCode(t *testing.T) {
+	o := options(t, "autopackager-gitleaks")
+	file := filepath.Join(o.Dir, "autopackage.yaml")
+	code := func() string {
+		t.Helper()
+		if _, err := Run(context.Background(), o); err != nil {
+			t.Fatal(err)
+		}
+		d, err := descriptor.Parse([]byte(read(t, file)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d.Package.MSI.UpgradeCode
+	}
+	first := code()
+	o.Replace = true
+	if again := code(); again != first {
+		t.Errorf("upgrade code changed from %s to %s", first, again)
+	}
+	const broken = "package: [unclosed"
+	if err := os.WriteFile(file, []byte(broken), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Run(context.Background(), o); err == nil || !strings.Contains(err.Error(), "upgrade_code") {
+		t.Errorf("unreadable descriptor: %v", err)
+	}
+	if read(t, file) != broken {
+		t.Error("unreadable descriptor overwritten")
+	}
+	if err := os.WriteFile(file, []byte("package: {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if fresh := code(); fresh == first || !descriptor.ValidGUID(fresh) {
+		t.Errorf("new code %q", fresh)
+	}
+}
